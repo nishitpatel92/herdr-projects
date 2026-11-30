@@ -3,11 +3,12 @@
 Our pinned Shepherdr: upstream ([eliasstravik/shepherdr](https://github.com/eliasstravik/shepherdr)) at one release
 tag, plus a small set of our own commits. They add **proxy mode**: the web app reached through our own reverse proxy
 (Caddy on a home server, over the home LAN and WireGuard) instead of Tailscale, with each device paired once
-([docs/web-proxy.md](docs/web-proxy.md)); **live tasks in the Spaces sidebar**: under each space, its tasks at work,
-needing you or waiting (not Done, To do or Scheduled), a click opening the task; and **`--space` by name**: herdr-task
-keeps a space's id when given its name. Everything else is upstream's.
+([docs/web-proxy.md](docs/web-proxy.md)); **live tasks in the list**: under each space in the web app's list, its tasks
+that need you, work or wait (Needs you, Ready, Merging, Working, Queued; not To do, Scheduled or Done), a tap opening
+the task; and **`--space` by name**: shepherdr-task keeps a space's id when given its name. Everything else is
+upstream's.
 
-pin: v3.1.37
+pin: v3.2.29
 
 ## Branches and tags
 
@@ -26,6 +27,11 @@ Refreshed by `scripts/fork/sync.sh` on each sync, or by `scripts/fork/sync.sh --
 on its own (a commit that touches only FORK.md is not listed). `scripts/fork/check.sh` fails when the list is out of date.
 
 <!-- commits:start -->
+- 8e8062c8 known-failures-Darwin.txt remade on the pure v3.2.29 tag; the demo checks go through the known list too
+- f9812d7c Fork tests on 3.2: the installer's share_items; FORK.md and sync.sh's old repo name allowed by test_repo's old-names rule; check.sh finds a Mac's Chrome for the demo checks
+- a5839214 docs/web-proxy.md: artifact page files let in by their key; Open as page stays tailnet-only
+- 64d84786 Proxy mode tests for 3.2's gate rules (glance/chat as writes, screen/desktop sockets, keyed artifact page files); check.sh follows 3.2's CI steps
+- 77affcb4 Sidebar live tasks in the web app: under each space, its tasks that need you, work or wait
 - 9cb5d6e1 Review round 2: the tasks-folder watch is armed before every read, so a change during a read isn't lost
 - e047f6a7 Review round 1: a window with no spaces takes no --space value; a failed tasks-folder watch reads the lists again
 - 3cf757c9 herdr-task --space: a space's name becomes its id; one no space has fails, listing the spaces
@@ -47,11 +53,9 @@ on its own (a commit that touches only FORK.md is not listed). `scripts/fork/che
 
 New files, ours alone: `service/devices.ts`, `service/proxy.ts`, `service/proxy-pages.ts`, `service/proxy-cli.ts`, their
 tests (`service/*.test.ts`, `test/test_fork_proxy.py`), `docs/web-proxy.md`, `scripts/fork/`, this file,
-`.herdr-projects.json`; the sidebar's live tasks: `core/sidebar-tasks.js` (which tasks, which space, which dot) and its
-test `core/sidebar-tasks.test.js`, `mods/spaces-chat/fork-tasks.js` (the rows, the watch, the click), and the copies
-`bin/sync-shared` makes of `core/sidebar-tasks.js`, `core/tasks.js` and `core/tasklists.js` in `mods/spaces-chat/core/`;
-`--space` by name: `mods/tasks/bin/herdr_task/fork_spaces.py` and `test/test_fork_space_arg.py`. Edits to upstream's
-files are kept to one-line hunks, so a sync rarely conflicts:
+`.herdr-projects.json`; the list's live tasks: the web plugin `web/plugins/sidebar-tasks/` (`client.tsx`: which tasks,
+the rows, the tap; its CSS and test); `--space` by name: `mods/tasks/bin/shepherdr_task/fork_spaces.py` and
+`test/test_fork_space_arg.py`. Edits to upstream's files are kept to one-line hunks, so a sync rarely conflicts:
 
 - `service/auth.ts`: `Pass.via` may be `"proxy"`.
 - `service/main.ts`: the import; `ownLink` prefers the proxy link; push's subject (`pushOrigin`); "Tailscale isn't
@@ -59,20 +63,25 @@ files are kept to one-line hunks, so a sync rarely conflicts:
   web-visitor checks also `proxied(req)`; `proxyPass(req) ?? gate(…)`; `/api/proxy/*` handed to `proxyApi`.
 - `bin/shepherdr`: `shepherdr web proxy|pair|devices|revoke` run `service/proxy-cli.ts`; their lines in the usage.
 - `package.json`: a `check` script (`npm run check` runs `scripts/fork/check.sh`).
-- `mods/spaces-chat/main.js`: the `fork-tasks.js` import, and `attachTasks(this, cx)` at the end of `init()` (it wraps
-  the view's `row()`, `draw()` and `refreshMachines()` at run time, so their code stays upstream's).
-- `lib/COPIES`: `core/tasks.js` and `core/tasklists.js` also go to `spaces-chat`; the line `core/sidebar-tasks.js:
-  spaces-chat` under `core/tasks.js`.
-- `mods/tasks/bin/herdr_task/commands.py`: the `fork_spaces` import; `space_arg(args.space)` for `bare(args.space)` in
-  add, start, resume, switch and the restart helper (five lines).
-- `mods/tasks/bin/herdr_task/automations.py`: the `fork_spaces` import; `space_arg(args.space)` in `auto --space`.
+- `web/plugins.json`: `sidebar-tasks` in the list of plugins.
+- `web/src/kernel.ts`: the `views.spaceTasks` view (one line in `Registry`).
+- `web/src/list.tsx`: the space row (`SpaceRow`) returns a fragment and draws `views.spaceTasks` after its row (three
+  lines).
+- `mods/tasks/bin/shepherdr_task/commands.py`: the `fork_spaces` import; `space_arg(args.space)` for `bare(args.space)`
+  in add, start, resume, switch, edit's move and the restart helper (six lines).
+- `mods/tasks/bin/shepherdr_task/automations.py`: the `fork_spaces` import; `space_arg(args.space)` in `auto --space`.
+
+`service/proxy.ts` follows upstream's `gate()` (`service/auth.ts`) and the paths `service/main.ts` serves: on a sync, read
+upstream's changes to both and keep the proxy's own rules in step (its sockets, the GETs checked as writes, what passes
+cross-site). 3.2 added the screen and desktop sockets, the glance feed and the chat's GETs as writes, and an artifact
+page's keyed files.
 
 ## The check
 
-`scripts/fork/check.sh` (also `npm run check`) runs the steps of upstream's GitHub check here: shared lib copies, the
-JavaScript and JSON parse, the TypeScript helpers, `tsc`, `bun test service core web`, the web build, the shell scripts,
-`python3 -m unittest discover -s test`, and the installer into throwaway roots (full and `--web`: dry run, install,
-doctor, uninstall). It uses CI's Bun version, fetching it into `$TMPDIR` when the one here is another.
+`scripts/fork/check.sh` (also `npm run check`) runs the steps of upstream's GitHub check here: the helpers' SHEP block, the
+JavaScript and JSON parse, `tsc`, `bun test service core web`, the web build, the built demo's checks in headless Chrome
+(tap sizes, scrolling, dictation), the shell scripts, `python3 -m unittest discover -s test`, and the installer into a
+throwaway root (dry run, install, doctor, uninstall). It uses CI's Bun version, fetching it into `$TMPDIR` when the one here is another.
 
 Some upstream tests fail on a Mac on the pinned tag itself (CI runs on Linux). They are listed in
 `scripts/fork/known-failures-Darwin.txt`, found by running the check on the pure tag; the check names them and fails
