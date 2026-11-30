@@ -1,762 +1,879 @@
-// Tasks, as Shepherdr 3's Tasks panel (mods/tasks): every task on every machine, grouped by the toggle under the search
-// box (kept on this device, SHEP-182). Status, the default: what needs the person first (Needs you, Ready), then Working,
-// Queued and the rest, each row saying its machine and space, Done hidden behind its count at the end. Place: each
-// machine, its spaces inside it, every status mixed (a row's icon says which). Pinned tasks first in both. Each group
-// folds. ⋯ narrows it all to the space picked. A Ready row has Review. A row's menu only pins it (core/menus.js taskMenu,
-// the window's too); the Assistant does the rest. Done tasks archive themselves: the Archived row at the bottom opens them.
-import clsx from 'clsx'
-import { openAccept, useAccepting } from '@client/screens/Accept.tsx'
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
-import {
-  archivedIn,
-  definePlugin,
-  DONE_OPEN,
-  keepTasks,
-  matches,
-  filteredGroups,
-  goChat,
-  setThisSpace,
-  inList,
-  tasksIn,
-  namesFor,
-  filterOf,
-  getState,
-  listView,
-  openTask,
-  openSplit,
-  panesHere,
-  splitClick,
-  pinTask,
-  placeOf,
-  scheduleTask,
-  registry,
-  setFilter,
-  setGroup,
-  setUI,
-  toggleAllDone,
-  toggleShut,
-  shownGroups,
-  taskOf,
-  useSnap,
-  useStore,
-  useUI,
-  type GroupBy,
-  type ListView,
-  type TaskGroup,
-} from '@client/kernel.ts'
-import { keysMoved } from '@client/focus.ts'
-import {
-  ArchivedIcon,
-  BackIcon,
-  CheckIcon,
-  ClockIcon,
-  DownIcon,
-  Empty,
-  FilterBox,
-  HashIcon,
-  ic,
-  IconButton,
-  List,
-  Menu,
-  MenuItem,
-  MenuLabel,
-  MenuSeparator,
-  Meta,
-  MonitorIcon,
-  MoreIcon,
-  NextIcon,
-  PinTaskIcon,
-  PlayIcon,
-  RoundButton,
-  rowClass,
-  ServerIcon,
-  TaskDot,
-  UnpinIcon,
-  XIcon,
-  field,
-} from '@client/ui.tsx'
-import { doneNewestFirst, machineName, type Automation, type Machine, type Place, type Snapshot, type Task } from '@shared/types.ts'
-import { useFlip } from '@client/motion.ts'
-import { RowMenu, useRowMenu, type RowMenuState } from '@client/rowmenu.tsx'
-import * as MN from '@core/menus.js'
-import * as TK from '@core/tasks.js'
-import * as ND from '@core/needs.js'
+// Tasks: the pane with Now (Needs you, Working, Up next, Done, Archived) and Scheduled, a task opened as a thread
+// (back, title, Terminal, Screen, its menu, expand, its own reply box), the review card wherever it comes up, the
+// Start task dialog for one not started yet, and a task's menu. Now lists every task everywhere unless its filter says
+// otherwise (SHEP-331): a filter button in the header, the choices that are on as chips under it.
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { PaneFrame, placeholderOf, showList } from '@client/App.tsx'
+import { newSpaceDialog, renameDialog } from '@client/list.tsx'
+import { definePlugin, getState, go, has, type Command, maximize, sideHidden, minimize, notice, openTask, registry, setUI, togglePane, tryAct, act, attempt, useSnap, useStore, useUI, type MenuRow, type Thread } from '@client/kernel.ts'
+import { confirm, openDialog, openForm, openMenu } from '@client/overlay.tsx'
+import { AgentField, pickFor, PickSummary, reportedPick, useCatalog, type Pick } from '@client/picker.tsx'
+import { edge } from '@client/resize.ts'
+import { ActBtn, ActError, Btn, Cnt, cx, Empty, Hd, I, IB, MenuGroup, Row, useCardActs } from '@client/ui.tsx'
+import { waiting } from '@client/pending.ts'
+import { copyText } from '@client/copy.ts'
+import { alertWhat, taskAlerts, type Alert } from '@shared/needs-you.ts'
+import { focusBox, focusChat, focusTask } from '@client/commands.ts'
+import { SpaceIcon } from '@client/space-icon.tsx'
+import type { MergeEvidence, Message, Snapshot, Task } from '@shared/types.ts'
+import { askedWords, isEverything, machineLabel, nowGroups, onBranch, placeDown, reposOf, spaceLabel, spaceOnFolder, spacesOf, etaOf, headLine, leftWords, statusWord, taskChat, taskLine, taskWhen, tasksIn, tstate, workKey, workName, workWords, type Repo } from '@shared/view.ts'
+import { DoneRow } from '@plugins/chat/cards.tsx'
+import { Markdown } from '@plugins/chat/markdown.tsx'
+import { readable, words as saidWords } from '@core/accept.js'
+import { replyToTask, SlideHint, useSlide } from '@plugins/chat/slide.tsx'
+import { StatusIcon } from './icon.tsx'
+import { chipsOf, choices, clean, filterCount, filterOn, filterTasks, hereOn, NO_FILTER, toggle, type GroupKey, type TaskFilter } from '@shared/task-filter.ts'
 
-// the window's words for a row (core/tasks.js, core/needs.js): every second line starts with a capital and is at most
-// 40 characters, cut at a word (the whole of it in the row's label); an automation's next run as "9:00", "Tue 9:00", "Nov 12 9:00"
-const capital = TK.capital as (s: string) => string
-const fit = ND.fit as (s: string) => string
-const day = TK.day as (ms: number) => string
-const REASONS = ND.REASONS as Record<string, string>
-const STATUS = TK.STATUS as Record<string, string>
-/** a task's id as its row shows it: its list's ref, without the machine ("SHEP-7"; the machine is in where it is) */
-const refOf = (id: string) => id.slice(id.lastIndexOf(':') + 1)
+export { StatusIcon }
 
-/** the window's automation mark (mods/tasks/repeat.svg, lucide's repeat) */
-function RepeatIcon({ className }: { className?: string }) {
+/* ---------- where a task works (SHEP-325) ---------- */
+
+/** a repo's or folder's tasks: the Tasks panel with its filter on that repo (SHEP-331: one filter; its other picks
+ *  stay, but not a space, which would hide the rest of the repo) */
+export function showRepo(key: string) {
+  setUI((ui) => ({ pane: 'tasks', task: null, tab: 'Now', tf: { ...clean(ui.tf), repo: [key], space: [], here: false }, drawer: false, search: false, settings: null }))
+}
+
+/** a task's tag: where it works ("shepherdr", "shepherdr · mac-mini"); a tap shows that repo's tasks. A row has its
+ *  repo line instead (RepoLine, SHEP-348). */
+export function WorkTag({ snap, t }: { snap: Snapshot; t: Task }) {
+  const words = workWords(snap, t)
+  if (!words) return null
+  const go = (e: { stopPropagation: () => void }) => {
+    e.stopPropagation()
+    showRepo(workKey(t))
+  }
+  return <button type="button" className="wtag" aria-label={`All tasks in ${workName(t)}`} onClick={go}><I n="folder" />{words}</button>
+}
+
+/* ---------- its branch and pull request (SHEP-348) ---------- */
+
+export type PrState = 'merged' | 'closed' | 'running' | 'failed' | 'passed' | 'open'
+
+/** what its pull request says, in one word: merged, closed on GitHub, else its checks (open when none are known) */
+export function prState(t: Task): PrState | null {
+  if (!t.pr) return null
+  if (t.merged) return 'merged'
+  if (t.pr.closed) return 'closed'
+  return t.pr.checks ?? 'open'
+}
+
+const PR_WORDS: Record<PrState, string> = { merged: 'merged', closed: 'closed', running: 'checks running', failed: 'checks failed', passed: 'checks passed', open: 'open' }
+
+/** the one tiny mark for its checks: running a quiet ring, failed red, passed green (nothing for the rest) */
+function ChecksMark({ st }: { st: PrState | null }) {
+  if (st === 'running') return <I n="checking" />
+  if (st === 'failed') return <I n="x" c="c-red" />
+  if (st === 'passed') return <I n="check" c="c-ready" />
+  return null
+}
+
+/** open a task at its branch and pull request strip (a row's repo line): the chat scrolls there and marks it a moment */
+export function openAtStrip(t: Task) {
+  if (tstate(t) === 'next' && !t.agent && !t.started) return startDialog(t)
+  openTask(t.id)
+  setUI({ jump: `strip:${t.id}` })
+}
+
+/** A row's repo line: where it works, the folder icon a branch one when it has its own branch (or worktree), and its
+ *  pull request with one mark for its checks ("PR #1318 ×"), or "Merged #1314". A tap opens the task at its strip. */
+export function RepoLine({ snap, t }: { snap: Snapshot; t: Task }) {
+  const words = workWords(snap, t)
+  if (!words) return null
+  const branch = onBranch(t)
+  const st = prState(t)
+  const n = t.pr?.number
+  const spoken = [words, branch ? 'own branch' : t.repo === 'folder' ? 'in the folder' : '', st === 'merged' ? `merged, pull request ${n}` : t.pr ? `pull request ${n}, ${PR_WORDS[st!]}` : ''].filter(Boolean).join(', ')
+  const go = (e: { stopPropagation: () => void }) => {
+    e.stopPropagation()
+    openAtStrip(t)
+  }
   return (
-    <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
-      <path d="m17 2 4 4-4 4" />
-      <path d="M3 11v-1a4 4 0 0 1 4-4h14" />
-      <path d="m7 22-4-4 4-4" />
-      <path d="M21 13v1a4 4 0 0 1-4 4H3" />
-    </svg>
+    <span className="l2 rline" role="link" aria-label={`${spoken}: show its branch`} onClick={go}>
+      <I n={branch ? 'branch' : 'folder'} />
+      <span className="rn">{words}</span>
+      {t.pr && <span aria-hidden="true">·</span>}
+      {st === 'merged' && <><I n="merged" /><span className="pn">Merged #{n}</span></>}
+      {t.pr && st !== 'merged' && <><span className="pn">PR #{n}</span><ChecksMark st={st} /></>}
+    </span>
   )
 }
 
-/**
- * A task, with one line under its title (taskLine). Working, its pie fills with the % done its agent reported and the time
- * left sits short under it ("2h"); Ready, Review sits at the row's end.
- */
-function TaskRow({ t, ix, where }: { t: Task; ix: number; where?: string[] }) {
-  // the open task, or the focused pane's in split view
-  const sel = useUI((u) => u.task === t.id || (panesHere(u)[u.split.pane]?.kind === 'task' && panesHere(u)[u.split.pane].id === t.id))
-  const kb = useUI((u) => u.kb && !u.task && u.cur === ix)
-  // its menu (Pin or Unpin) on a right click, or a finger held on it, as the window's right click (not an archived
-  // task's: archived ones drop out of Pinned)
-  const menu = useRowMenu()
-  const busy = useAccepting(t.id) || !!t.accepting
-  // Review (opens the Accept card) at a Ready row's end, soft as the chat header's Review: one per Ready row, so never the
-  // filled look; "Accepting…" while its accept runs
-  const accept =
-    t.status === 'ready' && !t.archived ? (
-      <button type="button" disabled={busy} onClick={() => openAccept(t.id)}
-        className="press-dim pointer-events-auto relative z-1 h-6 shrink-0 rounded-full bg-bubble px-2.5 text-[0.75rem] font-medium whitespace-nowrap text-fg after:absolute after:-inset-x-1 after:-inset-y-2.5 enabled:hover:bg-sel disabled:opacity-60 phone:px-3 phone:text-[0.8125rem]">
-        {busy ? 'Accepting…' : 'Review'}
-      </button>
-    ) : null
+/** The task's page, under its title: its full branch and what it builds on, its pull request (state, checks, a link to
+ *  GitHub), and where it works: its own worktree, or the folder itself. Nothing for a task outside a repo. */
+export function GitStrip({ t }: { t: Task }) {
+  const on = useUI((u) => u.jump === `strip:${t.id}`)
+  const branch = onBranch(t)
+  if (!branch && t.repo !== 'folder' && !t.pr) return null
+  const st = prState(t)
   return (
-    <Line
-      flip={t.id}
-      sel={sel}
-      kb={kb}
-      // its pie: the % done, while it works; an archived one is a done task's check
-      glyph={<TaskDot s={t.archived ? 'done' : t.status} w={t.archived || !t.report ? undefined : { ...t.report, eta: undefined }} />}
-      ref_={refOf(t.id)}
-      title={t.name}
-      sub={t.sub}
-      // Scheduled (SHEP-38): its time until it starts ("6h") in the same place, counted live, in grey
-      left={t.archived ? undefined : t.status === 'work' ? t.left : t.status === 'scheduled' && t.startsAt ? (TK.untilShort as (ms: number) => string)(t.startsAt) : undefined}
-      leftQuiet={t.status === 'scheduled'}
-      dim={t.status === 'done'}
-      where={where?.join(' · ')}
-      action={accept}
-      // with ⌘ (Ctrl off a Mac), beside the focused pane in split view
-      onOpen={(e) => !menu.held() && (splitClick(e) ? openSplit({ kind: 'task', id: t.id }) : openTask(t.id))}
-      menu={t.archived ? undefined : menu}
-    >
-      {menu.open && !t.archived ? <TaskMenu t={t} menu={menu} /> : null}
-    </Line>
-  )
-}
-
-/**
- * One row, as the window's (mods/tasks line()). Three parts, each with one job:
- * - the glyph, level with the title, and under it, level with the second line, the time left ("2h", "<1m": short, in the
- *   working colour, centred on the glyph; wider than it, it overflows evenly, so the column and the titles never move);
- * - the text: the title owns the first line; under it one quiet line read left to right, never pushed apart: the
- *   task's id (dim, monospace), what it says now (why it needs you, what its agent does: at most 40 characters, the
- *   whole of it in the row's label), then where it is after a dot, whole or not at all (it gives way first);
- * - the end, centred on the row (in a narrow list, at the second line's end): the one thing to act on or watch:
- *   Review or an automation's next run (`meta`).
- * A row with nothing under its title is one line. `tip`: more for its button's label only (an automation's error).
- */
-function Line({ flip, sel = false, kb = false, glyph, ref_, title, sub, left, leftQuiet, dim, meta, where, action, tip, onOpen, menu, children }: {
-  flip?: string; sel?: boolean; kb?: boolean; glyph: ReactNode; ref_?: string; title: string; sub?: string; left?: string; leftQuiet?: boolean; dim?: boolean; meta?: string
-  where?: string; action?: ReactNode; tip?: string; onOpen?: (e: MouseEvent) => void; menu?: RowMenuState; children?: ReactNode
-}) {
-  const said = sub ? capital(sub) : undefined
-  const shown = said ? fit(said) : undefined
-  // the rows under the title: REF · where (always, the same on every status), then the status line on its own line
-  const second = !!(ref_ || where)
-  const rows = 1 + (second ? 1 : 0) + (shown ? 1 : 0)
-  const two = rows > 1
-  const statusRow = second ? 'row-start-3' : 'row-start-2'
-  const end = action ?? (meta ? <span className="shrink-0 text-[0.75rem] whitespace-nowrap text-fg3 tabular-nums phone:text-[0.8125rem]">{meta}</span> : null)
-  return (
-    <li data-flip={flip} className={clsx(rowClass(sel, kb), 'group @container relative p-0! select-none [-webkit-touch-callout:none]', menu?.open && !sel && 'bg-hover')} {...(menu?.press ?? {})}>
-      {/* the whole row opens it: one button stretched under it; Review sits over it, a button of its own */}
-      {onOpen ? (
-        <button
-          type="button"
-          aria-current={sel || undefined}
-          aria-label={`${ref_ ? `${ref_} ` : ''}${title}${said ? `, ${said}` : ''}${left ? (leftQuiet ? `, in ${left}` : `, ${left} left`) : ''}${meta ? `, ${meta}` : ''}${tip ? `, ${tip}` : ''}`}
-          onClick={onOpen}
-          className="absolute inset-0 cursor-pointer rounded-[inherit] outline-none keys:focus-visible:shadow-[inset_0_0_0_1.5px_var(--focus)]"
-        />
-      ) : null}
-      {/* what the row shows is said by its button's label: only Review is read on its own. A grid: the glyph, the title
-          and the end on the first line (the end centred on the row); in a narrow list (a phone, a tablet's panel) the
-          end sits at the second line's end, so the title has the whole first line */}
-      <div className={clsx('pointer-events-none relative grid min-h-[inherit] w-full min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 px-2 phone:px-3', two && 'gap-y-0.5 py-2')}>
-        <span aria-hidden className="col-start-1 row-start-1 grid h-5 w-3.5 place-items-center phone:h-6 phone:w-4">{glyph}</span>
-        {/* the time left under the glyph, as tall as the second line so it sits level with it */}
-        {two && left ? (
-          <span aria-hidden className={clsx('col-start-1 row-start-2 flex h-5 w-3.5 items-center justify-center font-mono text-[0.6875rem] font-semibold whitespace-nowrap tabular-nums phone:h-6 phone:w-4 phone:text-[0.75rem]', leftQuiet ? 'text-fg3' : 'text-work-fg')}>{left}</span>
-        ) : null}
-        <span aria-hidden={!!onOpen} className={clsx('col-start-2 row-start-1 min-w-0 truncate text-[0.875rem]/5 phone:text-base/6', dim ? 'text-fg2' : 'text-fg', two && '@max-[24rem]:col-end-4')}>{title}</span>
-        {second ? (
-          <span aria-hidden={!!onOpen} className="col-start-2 row-start-2 flex h-5 min-w-0 items-center gap-1.5 phone:h-6 text-[0.75rem]/4 phone:h-6 phone:text-[0.8125rem]/5">
-            {ref_ ? <span className="shrink-0 font-mono text-[0.6875rem] text-fg3 phone:text-[0.75rem]">{ref_}</span> : null}
-            {ref_ && where ? <span aria-hidden className="shrink-0 text-fg3">·</span> : null}
-            {/* where it is: its machine and space, whole as long as the row has room */}
-            {where ? <span className="min-w-0 truncate text-fg3">{where}</span> : null}
-          </span>
-        ) : null}
-        {shown ? (
-          <span aria-hidden={!!onOpen} className={clsx('col-start-2 flex h-5 min-w-0 items-center text-[0.75rem]/4 phone:h-6 phone:text-[0.8125rem]/5', statusRow)}>
-            <span className="min-w-0 truncate text-fg2">{shown}</span>
-          </span>
-        ) : null}
-        {end ? <span className={clsx('col-start-3 row-start-1 flex items-center', two && (rows === 3 ? 'row-span-3' : 'row-span-2'), two && '@max-[24rem]:row-span-1 @max-[24rem]:row-start-2')}>{end}</span> : null}
+    <div className={cx('gstrip', on && 'jump')} data-card={`strip:${t.id}`}>
+      {branch && (
+        <div className="gl">
+          <I n="branch" />
+          <span className="tr gb">{t.branch || 'Its own branch'}</span>
+          {t.base && <span className="mu">from {t.base}</span>}
+        </div>
+      )}
+      {t.pr ? (
+        <div className="gl">
+          <I n={st === 'merged' ? 'merged' : 'pr'} />
+          <span className="pn">PR #{t.pr.number}</span>
+          <ChecksMark st={st} />
+          <span className={cx('tr', st === 'failed' ? 'c-red' : 'mu')}>{PR_WORDS[st!]}</span>
+          <a className="gh" href={t.pr.url} target="_blank" rel="noreferrer" aria-label={`Pull request ${t.pr.number} on GitHub`}>GitHub<I n="ext" /></a>
+        </div>
+      ) : branch && (
+        <div className="gl"><I n="pr" /><span className="tr mu">No pull request yet</span></div>
+      )}
+      <div className="gl">
+        <I n="folder" />
+        <span className="tr mu">{!branch ? 'Works in the folder itself, no branch' : t.worktree ? 'In its own worktree' : 'In the folder, on its own branch'}</span>
       </div>
-      {children}
-    </li>
+    </div>
   )
 }
 
-type MenuEntry = { id?: string; label?: string; icon?: string; heading?: string; sep?: boolean; at?: string; in?: string; typed?: boolean }
-const OTHER = MN.SCHEDULE_OTHER as { placeholder: string; label: string; button: string }
+/* ---------- a task's menu ---------- */
 
-/** A task's one menu, in its row's ⋯ and its chat's, as 3.0's (core/menus.js taskMenu): Pin or Unpin; a task not started
- *  yet also Start later (SHEP-38): a few times, or one typed in herdr-task's words (Other time…), and a scheduled one
- *  Start now and Unschedule. What herdr-task refuses (a time it doesn't know) shows under it, the menu kept open. */
-function TaskActions({ task: t, close }: { task: Task; close: () => void }) {
-  const [typing, setTyping] = useState(false)
-  const [text, setText] = useState('')
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const go = async (when: Parameters<typeof scheduleTask>[1]) => {
-    setBusy(true)
-    setError(null)
-    const r = await scheduleTask(t, when).catch((e: Error) => ({ ok: false, error: e.message }))
-    setBusy(false)
-    if (r?.ok === false) setError(r.error ?? "Couldn't schedule it.")
-    else close()
-  }
-  const items = (MN.taskMenu as (o: object) => MenuEntry[])({ pinned: !!t.pinned, status: t.archived ? null : t.status })
-  return (
-    <>
-      {items.map((it, i) => {
-        if (it.sep) return <MenuSeparator key={`sep${i}`} />
-        if (it.heading) return <MenuLabel key={it.heading}>{t.status === 'scheduled' && t.sub ? `${it.heading} · ${capital(t.sub)}` : it.heading}</MenuLabel>
-        if (it.id === 'schedule')
-          return <MenuItem key={it.label} disabled={busy} icon={<ClockIcon className={ic} />} onClick={() => void go(it.in ? { in: it.in } : { at: it.at })}>{it.label}</MenuItem>
-        if (it.id === 'schedule-other')
-          return typing ? (
-            <div key="other">
-            <form className="flex items-center gap-2 px-2 py-1 phone:px-3" onSubmit={(e) => { e.preventDefault(); if (text.trim()) void go({ at: text }) }}>
-              <input name="when" aria-label={OTHER.label} autoFocus placeholder={OTHER.placeholder} value={text} disabled={busy}
-                onChange={(e) => { setText(e.target.value); setError(null) }}
-                className={clsx(field, 'h-7 min-w-0 flex-1 rounded-md bg-bg px-2 text-[0.8125rem] max-sm:text-base/6 phone:h-9')} />
-              <button type="submit" disabled={busy || !text.trim()} className="press-dim h-7 shrink-0 rounded-md bg-bubble px-2.5 text-[0.75rem] font-medium text-fg enabled:hover:bg-sel disabled:opacity-40 phone:h-9 phone:px-3 phone:text-[0.8125rem]">{OTHER.button}</button>
-            </form>
-            {/* what herdr-task refused, under the field, never widening the menu */}
-            {error ? <p role="alert" className="w-0 min-w-full px-2 pb-1.5 text-[0.75rem]/4 text-need-fg phone:px-3 phone:text-[0.8125rem]/5">{error}</p> : null}
-            </div>
-          ) : (
-            <MenuItem key="other" disabled={busy} icon={<ClockIcon className={ic} />} onClick={() => setTyping(true)}>{it.label}</MenuItem>
-          )
-        if (it.id === 'start-now') return <MenuItem key="now" disabled={busy} icon={<PlayIcon className={ic} />} onClick={() => void go({ now: true })}>{it.label}</MenuItem>
-        if (it.id === 'unschedule') return <MenuItem key="off" disabled={busy} icon={<XIcon className={ic} />} onClick={() => void go({ off: true })}>{it.label}</MenuItem>
-        return (
-          <MenuItem key={it.label} icon={t.pinned ? <UnpinIcon className={ic} /> : <PinTaskIcon className={ic} />} onClick={() => { close(); void pinTask(t, !t.pinned).catch(() => undefined) }}>
-            {it.label}
-          </MenuItem>
-        )
-      })}
-      {error && !typing ? <p role="alert" className="w-0 min-w-full px-2 pt-1 pb-1.5 text-[0.75rem]/4 text-need-fg phone:px-3 phone:text-[0.8125rem]/5">{error}</p> : null}
-    </>
-  )
+/** open a task: one not started yet opens its Start dialog instead of its thread; one whose agent is starting opens
+ *  its thread (its brief, and that it is starting: SHEP-330) */
+export function open(t: Task) {
+  if (tstate(t) === 'next' && !t.agent && !t.started) return startDialog(t)
+  openTask(t.id)
 }
 
-/** The row's menu: the task's own (Pin or Unpin) */
-function TaskMenu({ t, menu }: { t: Task; menu: RowMenuState }) {
-  const Actions = registry.views.taskActions ?? TaskActions
-  return (
-    <RowMenu menu={menu} label={t.id}>
-      <Actions task={t} close={menu.close} />
-    </RowMenu>
-  )
-}
-
-/** where a task is, as its row says it: its machine and space, each only where neither the view nor its group's
- *  heading says it ("vm-str · gtm") */
-function whereOf(snap: Snapshot, t: Task, names: TaskGroup['names']) {
-  const p = placeOf(snap, t.place)
-  // the machine is the task's own (t.on), not its space's: a task whose space isn't listed falls back to the home
-  // space, on the main machine, and would show that machine's name
-  const m = names.machine ? machineName(snap.machines, t.on) : undefined
-  // Settings › Window › Show space on task rows off: no place on the right
-  if (snap.look?.place === false) return []
-  return [m, names.project ? (t.listName || p.name) : undefined].filter((x): x is string => !!x)
-}
-
-/** what needs you that is no task's: an agent asking (an Assistant's question, a secret, its turn waiting), or an
- *  automation that didn't run or didn't start its task (the window's inbox items) */
-type AgentNeed = { id: string; chat?: string; who: string; why: string; where?: string; space?: string; auto?: Automation }
-/** what needs you that is no task's, in a list: an agent's by its place, an automation's by the place it is kept under */
-function agentNeeds(snap: Snapshot, chips: string[]): AgentNeed[] {
-  const where = (machine: string | null | undefined, name?: string) => {
-    const m = machine && machine !== snap.host ? snap.machines?.find((x) => x.machine === machine)?.name ?? machine : undefined
-    return [m, name].filter(Boolean).join(' · ') || undefined
-  }
-  const asks = snap.needs.filter((n) => !n.task && n.chat && inList(snap, chips, n.place)).map((n) => {
-    const p = snap.places.find((x) => x.id === n.place)
-    // why, in the window's words (core/needs.js REASONS, reqReason): a plan, a permission's own words, a question
-    const q = n.question
-    const why = q ? (q.kind === 'Plan' ? REASONS.plan : fit(q.title) || (q.choices?.[0]?.label === 'Allow' ? REASONS.permission : REASONS.question))
-      : n.secret ? fit(`Wants the secret ${n.secret.name}`) : REASONS.question
-    // an agent's item: its name (a space's agent is its Assistant), where it is: its machine and space
-    return { id: n.id, chat: n.chat, who: 'Assistant', why, where: where(p?.machine, p?.name), space: p?.name }
+/** Mark as done from the menu asks first: a slip of the thumb has no one-tap undo (reopening a task loses its Ready
+ *  or its place in the queue), and it merges nothing */
+function markDone(t: Task) {
+  confirm({
+    title: `Mark “${t.name}” as done?`,
+    body: onBranch(t) ? 'Nothing is merged: its branch stays as it is.' : 'It moves to Done.',
+    ok: 'Mark as done',
+    run: () => tryAct({ type: 'close', chat: taskChat(t), force: true }, undefined, 'Marking as done…'),
   })
-  // an automation goes by its name, with no id: "Didn't run" or "Didn't start its task"
-  const autos = autosIn(snap, chips).filter((a) => a.error)
-    .map((a) => ({ id: `auto:${a.machine ?? ''}:${a.listName}:${a.name}`, who: a.name, why: a.failed === 'fire' ? "Didn't run" : "Didn't start its task", where: where(a.machine, a.listName), space: a.listName, auto: a }))
-  return [...asks, ...autos]
 }
 
-/** a list's automations: snap.automations holds them by place id (a list no space works in: by its own key, in
- *  every list but one narrowed to places) */
-function autosIn(snap: Snapshot, chips: string[]) {
-  return Object.entries(snap.automations ?? {}).filter(([k]) => inList(snap, chips, k)).flatMap(([, v]) => v)
+function del(t: Task) {
+  confirm({
+    title: 'Delete this task?',
+    body: `“${t.name}” is removed from Shepherdr and its agent is stopped. Its branch and files are left alone.`,
+    ok: 'Delete',
+    danger: true,
+    run: async () => {
+      if (await tryAct({ type: 'delete', chat: taskChat(t), force: true }, undefined, 'Deleting…')) setUI((ui) => ({ ...(ui.task === t.id ? { task: null } : {}), ...(ui.max === t.id ? { max: null } : {}) }))
+    },
+  })
 }
 
-/** a Needs you row of no task: an agent's opens its chat; a failed automation's opens the Automations group */
-function AgentNeedRow({ n, listKey, spaceOnly }: { n: AgentNeed; listKey: string; spaceOnly?: boolean }) {
-  const shut = useUI((u) => u.shut.includes(`${listKey}|automations`))
-  return (
-    <Line
-      glyph={n.auto ? <RepeatIcon className="size-3.5 text-need" /> : <TaskDot s="need" />}
-      title={n.who}
-      sub={n.why}
-      where={spaceOnly ? n.space : n.where}
-      tip={n.auto?.error}
-      onOpen={() => (n.chat ? goChat(n.chat) : shut && toggleShut(listKey, 'automations'))}
-    />
-  )
+/** A task's menu, on its row and in its thread: in its thread first Terminal and Screen (its header has no buttons for
+ *  them); Reply in chat (in the space's chat, SHEP-415), Open task, Show in #space, Show screen, Move to (only before it has started), Mark as done, Rename,
+ *  Stop, then Archive and Delete. In its thread, View as terminal / View as chat follows Terminal and Screen below a line:
+ *  it changes this chat's view rather than opening one beside it. */
+export function taskMenu(anchor: Element, t: Task, where: 'row' | 'thread') {
+  const rows = taskRows(t, where)
+  if (rows) openMenu(anchor, rows, { label: t.name })
 }
 
-/** a task the search finds, as the window's (mods/tasks found()): by its id, title, status line or pull request's
- *  number, or where it is: its space or list, and machine */
-function found(snap: Snapshot, t: Task, q: string) {
-  const p = placeOf(snap, t.place)
-  return matches(q, refOf(t.id), t.name, t.sub, t.report?.msg, t.pr && `#${t.pr.number}`, t.listName, p.name, machineName(snap.machines, t.on))
+/** a task's menu's rows (its menu, and the palette's actions on the task in focus) */
+export function taskRows(t: Task, where: 'row' | 'thread'): MenuRow[] | null {
+  const snap = getState().snap
+  if (!snap) return null
+  const s = tstate(t)
+  const th = where === 'thread'
+  const chat = taskChat(t)
+  const every = isEverything(snap, t.place)
+  const extra = registry.taskMenu.flatMap((m) => m.rows(t, where))
+  const views = extra.filter((r) => r.on !== undefined)
+  const viewSwitch = extra.filter((r) => r.icon === 'viewswap')
+  const rows: MenuRow[] = [
+    ...views,
+    ...viewSwitch,
+    ...(th ? [] : [
+      // Reply in chat quotes it in the space's chat, as a reply to a message: "status?" is then about this task. Writing
+      // to its own agent is Open task.
+      { icon: 'reply' as const, label: 'Reply in chat', run: () => replyToTask(t) },
+      { icon: 'chat' as const, label: 'Open task', run: () => open(t) },
+    ]),
+    { icon: every ? 'layers' : 'hash', label: `Show in ${spaceLabel(snap, t.place)}`, line: views.length + viewSwitch.length > 0, run: () => go(t.place) },
+    ...(t.work ? [{ icon: 'folder' as const, label: `All tasks in ${workName(t)}`, run: () => showRepo(workKey(t)) }] : []),
+    ...extra.filter((r) => r.label === 'Show screen'),
+    ...(s === 'next' ? [{ icon: 'folder' as const, label: 'Move to', sub: spacesOf(snap).filter((p) => p.id !== t.place && !p.archived).map((p) => ({ label: spaceLabel(snap, p.id), run: () => void tryAct({ type: 'task-move', chat, place: p.id }, undefined, 'Moving…') })) }] : []),
+    // from the menu it closes without merging: "Done · not merged" for a task on its own branch
+    ...(s !== 'done' && s !== 'archived' ? [{ icon: 'check' as const, label: 'Mark as done', run: () => markDone(t) }] : []),
+    { icon: 'pen', label: 'Rename', cmd: 'tasks.rename', run: () => renameDialog(t.name, (name) => tryAct({ type: 'task-rename', chat, name })) },
+    // Stop pauses the agent, like pressing Esc: it drops what it was doing and waits
+    ...(s === 'working' ? [{ icon: 'stop' as const, label: 'Stop', cmd: 'tasks.stop', run: () => void tryAct({ type: 'stop', chat }, undefined, 'Stopping…') }] : []),
+    ...extra.filter((r) => r.label !== 'Show screen' && r.on === undefined && r.icon !== 'viewswap'),
+    { icon: 'archive', label: t.archived ? 'Unarchive' : 'Archive', line: true, run: () => { void tryAct({ type: 'archive', chat, on: !t.archived }, undefined, t.archived ? 'Unarchiving…' : 'Archiving…'); if (!t.archived) setUI((ui) => ({ ...(ui.task === t.id ? { task: null } : {}), ...(ui.max === t.id ? { max: null } : {}) })) } },
+    { icon: 'bin', label: 'Delete', danger: true, run: () => del(t) },
+  ]
+  return rows
 }
 
-/** what an automation's row says of where it is: its machine (with more than one) and space, whatever the grouping,
- *  as the Automations group sits under no machine or space heading (core/tasks.js autoWhere) */
-function autoWhere(snap: Snapshot, a: Automation) {
-  if (snap.look?.place === false) return undefined
-  return (TK.autoWhere as (m: string, s?: string, multi?: boolean) => string | null)(machineName(snap.machines, a.machine || snap.host), a.listName, multiMachine(snap)) ?? undefined
+/* ---------- a task not started yet ---------- */
+
+function TaskAgentSummary({ t, className }: { t: Task; className?: string }) {
+  const agent = useStore((s) => s.chats[taskChat(t)]?.agent)
+  const cat = useCatalog(t.on)
+  const pick = reportedPick(agent ?? t.agent?.settings) ?? t.plannedAgent
+  if (!pick) return null
+  return <span className={className}><PickSummary pick={pick} cat={cat} /></span>
 }
 
-/** an automation set off by another folder's task events (--from): by what and where ("On merges in vm-b · shepherdr") */
-function autoFrom(snap: Snapshot, a: Automation) {
-  const f = a.from
-  return f ? (TK.fromLine as (e: string[], w: string) => string)(f.events, `${machineName(snap.machines, f.machine || snap.host)} · ${f.place}`) : undefined
-}
-
-/** An automation (herdr-task auto), as the window's row (mods/tasks autoRow): its mark, its name (no id), when it runs
- *  next at the first line's end; on the second line why it won't run as planned (Didn't start, the error in its
- *  label; Paused), else what sets it off from another folder (--from). A tap opens the task it added last. Only agents
- *  add or change automations. */
-function AutoRow({ a, where, from }: { a: Automation; where?: string; from?: string }) {
-  return (
-    <Line
-      glyph={<RepeatIcon className={clsx('size-3.5', a.error ? 'text-need' : 'text-fg3')} />}
-      title={a.name}
-      dim={!a.on}
-      sub={a.error ? "Didn't start" : !a.on ? 'Paused' : from}
-      meta={a.nextAt ? day(a.nextAt) : undefined}
-      where={where}
-      tip={a.error}
-      onOpen={a.task ? () => openTask(a.task!) : undefined}
-    />
-  )
-}
-
-/** The toggle under the search box: group by status or by place (SHEP-182), kept on this device */
-function ByToggle() {
-  const by = useUI((u) => u.groups)
-  const opt = (k: GroupBy, label: string) => (
-    <button key={k} type="button" role="radio" aria-checked={by === k} onClick={() => setGroup(k)}
-      className="press inline-flex h-6 items-center rounded-full px-3 text-[0.75rem] text-fg2 hover:text-fg aria-checked:bg-sel aria-checked:text-fg coarse:h-8 phone:h-8 phone:px-4 phone:text-[0.875rem]">
-      {label}
-    </button>
-  )
-  return (
-    <div role="radiogroup" aria-label="Group by" className="flex items-center gap-0.5 px-2.5 pt-2 phone:px-3.5">
-      <span className="pr-1.5 text-[0.75rem] text-fg3 phone:text-[0.875rem]">Group by</span>
-      {opt('status', 'Status')}
-      {opt('place', 'Place')}
-    </div>
-  )
-}
-
-function TaskList(_: { placeId: string }) {
-  const snap = useSnap()!
-  const view = useStore((s) => listView(s.ui, snap))
-  const key = view.key
-  const by = useUI((u) => u.groups)
-  const allDone = useUI((u) => u.allDone)
-  const shut = useUI((u) => u.shut)
-  const archived = useUI((u) => u.archived === key)
-  const here = useUI((u) => u.thisSpace && view.chips.length === 1 && view.chips[0] === u.place)
-  const q = useUI((u) => filterOf(u, view.search, 'tasks'))
-  const place = placeOf(snap, getState().ui.place)
-  // a task moving to another group glides there; a new one fades in; what a filter, Show more or a fold leaves just shows
-  const list = useRef<HTMLDivElement>(null)
-  useFlip(list, `${key}|${by}|${q}|${allDone.join()}|${shut.join()}`)
-  // headings stay on screen while their group scrolls under the search field (it is sticky too): --stick is its height
-  useLayoutEffect(() => {
-    const el = list.current
-    const box = el?.parentElement?.querySelector<HTMLElement>('[data-filter]')
-    if (!el || !box) return
-    const seen = new ResizeObserver(() => el.style.setProperty('--stick', `${box.offsetHeight}px`))
-    seen.observe(box)
-    return () => seen.disconnect()
-  }, [archived])
-  if (archived) return <ArchivedList list={view} />
-  const loaded = !!snap.places.length || !!snap.tasks.length
-  // what the search field holds: only what matches it shows, in its group (the window's matches())
-  const asks = agentNeeds(snap, view.chips).filter((n) => !q || matches(q, n.who, n.why, n.where))
-  const live = tasksIn(snap, view).filter((t) => !q || found(snap, t, q))
-  const autos = autosIn(snap, view.chips).filter((a) => !q || matches(q, a.name, a.listName, a.machine ? machineName(snap.machines, a.machine) : undefined))
-  const footer = q ? null : registry.tasksFooter.map((F, i) => <F key={i} place={place} list={view} />)
-  // searching, Done and archived tasks are in it too, each group whole and open, folded shut or not
-  let groups = q
-    ? filteredGroups(snap, view, '', { groups: by }).map((g) => keepTasks(g, (t) => found(snap, t, q))).filter((g) => g.tasks.length)
-      .map((g) => ({ ...g, count: g.tasks.length, more: 0, less: false, shut: false }))
-    : shownGroups(snap, view, { groups: by, allDone, shut })
-  // what agents ask needs you too: Needs you is a group of its own when no task is in it, first but Pinned
-  if (asks.length && !groups.some((g) => g.key === 'need')) {
-    const at = groups[0]?.key === 'pinned' ? 1 : 0
-    groups = [...groups.slice(0, at), { key: 'need', label: 'Needs you', tasks: [], names: namesFor(view.level), count: 0, more: 0, less: false, shut: !q && shut.includes(`${key}|need`) }, ...groups.slice(at)]
-  }
-  // what the keyboard walks: the rows on screen
-  const order = groups.flatMap((g) => g.tasks)
-  const nothing = !groups.length && !autos.length
-  // searching, the archived tasks that match come last, after the automations
-  const archivedGroup = groups.find((g) => g.key === 'archived')
-  const autoShut = !q && shut.includes(`${key}|automations`)
-  const autoGroup = autos.length ? (
-    <div key="automations" data-flip="automations">
-      <GroupHeading label="Automations" count={autos.length} flip="group:automations" fold={q ? undefined : { shut: autoShut, toggle: () => toggleShut(key, 'automations') }} />
-      {autoShut ? null : <List>{autos.map((a) => <AutoRow key={`${a.machine ?? ''}:${a.listName}:${a.name}`} a={a} where={autoWhere(snap, a)} from={autoFrom(snap, a)} />)}</List>}
-    </div>
-  ) : null
-  let lastOn: string | undefined
-  return (
-    <>
-      <TaskFilter listKey={view.search} order={order} />
-      <ByToggle />
-      <div ref={list} className="relative">
-        {!loaded ? <Empty className="pt-3 text-fg3">Reading tasks…</Empty> : null}
-        {groups.filter((g) => g !== archivedGroup).map((g) => {
-          const fold: Fold | undefined = q ? undefined : { shut: g.shut, toggle: (all) => toggleShut(key, g.key, all ? groups.filter((x) => x !== g).map((x) => x.key) : []) }
-          const extra = g.key === 'need' ? asks : []
-          const row = (t: Task) => <TaskRow key={t.id} t={t} ix={order.indexOf(t)} where={whereOf(snap, t, g.names)} />
-          const rows = <List>{g.tasks.map(row)}{extra.map((n) => <AgentNeedRow key={n.id} n={n} listKey={key} spaceOnly />)}</List>
-          // by place: a space's work under its name, under its machine's name where more show; both fold
-          if (g.on !== undefined) {
-            const mShut = !q && shut.includes(`${key}|m:${g.on}`)
-            const first = g.on !== lastOn
-            lastOn = g.on
-            const mine = groups.filter((x) => x.on === g.on)
-            const head = view.level === 0 && first ? <MachineHeading name={g.machine ?? g.on} machine={snap.machines?.find((x) => x.machine === g.on)} count={mine.reduce((n, x) => n + x.count, 0)} fold={q ? undefined : { shut: mShut, toggle: () => toggleShut(key, `m:${g.on}`) }} /> : null
-            if (view.level === 0 && mShut) return head ? <div key={g.key}>{head}</div> : null
-            return (
-              <div key={g.key}>
-                {head}
-                <SpaceHeading group={g} count={g.count} fold={fold} />
-                {/* its tasks indented under the space's heading */}
-                {g.shut ? null : <div className="pl-5 phone:pl-6">{rows}</div>}
-              </div>
-            )
-          }
-          // Done, shut: only its count, a quiet line, until opened
-          if (g.key === 'done' && g.shut) {
-            return <DoneLine key="done" count={g.count} today={g.count === live.filter((t) => t.status === 'done' && !t.archived && !t.pinned && isToday(t.doneAt)).length} onClick={() => toggleShut(key, DONE_OPEN)} />
-          }
-          const doneFold: Fold | undefined = g.key === 'done' && !q ? { shut: false, toggle: () => toggleShut(key, DONE_OPEN) } : fold
-          return (
-            <div key={g.key}>
-              <GroupHeading label={g.label} note={g.note} count={g.count + extra.length} flip={`group:${g.key}`} fold={doneFold} />
-              {g.shut ? null : rows}
-              {g.more || g.less ? (
-                <div data-flip={`more:${g.key}`}>
-                  <DoneToggle more={g.more} onClick={() => toggleAllDone(key, g.key)} />
-                </div>
-              ) : null}
-            </div>
-          )
-        })}
-        {/* Automations: their own group, last */}
-        {autoGroup}
-        {/* nothing at all: said once, never "yet" (3.0's) */}
-        {loaded && nothing && !q ? <Empty className="pt-3 text-fg3">{here ? `Nothing in ${place.name}.` : snap.tasks.length ? 'Nothing to do.' : 'No tasks on any machine. Ask an Assistant to plan some.'}</Empty> : null}
-        {archivedGroup ? (
-          <div key="archived">
-            <GroupHeading label="Archived" count={archivedGroup.tasks.length} flip="group:archived" />
-            <List>
-              {archivedGroup.tasks.map((t) => <TaskRow key={t.id} t={t} ix={order.indexOf(t)} where={whereOf(snap, t, { machine: view.level === 0, project: true })} />)}
-            </List>
+function startDialog(t: Task) {
+  openForm(
+    function Form({ close }) {
+      const snap = getState().snap!
+      const every = isEverything(snap, t.place)
+      const machine = snap.places.find((p) => p.id === t.place)?.machine ?? t.on
+      const initial = t.plannedAgent ?? pickFor(snap, every ? 'all' : t.place, 'Tasks')
+      const [pick, setPick] = useState<Pick>(initial)
+      const [busy, setBusy] = useState(false)
+      const start = async () => {
+        if (busy) return
+        setBusy(true)
+        // Start task starts it and opens its thread
+        if (await tryAct({ type: 'task-start', chat: taskChat(t), ...(pick === initial ? {} : { agent: pick }) })) {
+          close()
+          openTask(t.id)
+        } else setBusy(false)
+      }
+      return (
+        <>
+          <div className="hd" style={{ height: 'auto', padding: 0, gap: 8, alignItems: 'flex-start' }}>
+            <h2 style={{ flex: 1, minWidth: 0 }}>{t.name}</h2>
+            <IB icon="x" label="Close" onClick={close} />
           </div>
-        ) : null}
-        {q && !groups.length && !autos.length ? <Empty className="pt-3 text-fg3">No tasks match “{q}”.</Empty> : null}
-        {footer}
-      </div>
-    </>
+          <p>{t.desc ? `${t.desc.replace(/\s+$/, '')}${/[.!?]$/.test(t.desc.trim()) ? '' : '.'} ` : ''}{t.afterTitle ? `It waits for ${t.afterTitle}${t.afterMore ? ` and ${t.afterMore} more` : ''}; nothing starts before that unless you say go.` : 'Nothing starts until you say go.'}</p>
+          <div className="fld">
+            <span>Space</span>
+            <span className="fake">
+              <SpaceIcon snap={snap} id={t.place} />
+              <span style={{ marginLeft: 8 }}>
+                <b style={{ fontWeight: 500 }}>{spaceLabel(snap, t.place).replace(/^#/, '')}</b> <span style={{ color: 'var(--muted)' }}>{machineLabel(snap, machine)}</span>
+              </span>
+            </span>
+          </div>
+          <AgentField title="This task runs on" machine={machine} pick={pick} onChange={setPick} />
+          <Btn kind="pri" className={busy ? 'busy' : undefined} style={{ width: '100%' }} aria-busy={busy || undefined} onClick={() => void start()}>{busy ? <><I n="working" c="s16" />Starting…</> : 'Start task'}</Btn>
+        </>
+      )
+    },
+    { label: t.name },
   )
 }
 
-/** By place: a machine's name over its spaces (when more than one machine has tasks); folds them all */
-/** a machine's heading in Place: its mark (emoji, a monitor for this computer, a server) and its name, muted and regular,
- *  as the Spaces sidebar's machine rows; the hierarchy is the icon and the indent, not weight */
-function MachineHeading({ name, machine, count, fold }: { name: string; machine?: Machine; count: number; fold?: Fold }) {
+/* ---------- the review card ---------- */
+
+interface Evidence {
+  summary?: string
+  details?: string
+  proof?: { id: string; title?: string } | string
+  diff?: MergeEvidence['diff']
+  checks?: MergeEvidence['checks']
+  git?: { repo?: boolean; branch?: string; base?: string } | null
+}
+const evidence = new Map<string, Evidence | 'loading'>()
+const later = new Set<string>()
+
+function useEvidence(t: Task): Evidence | undefined {
+  const [, tick] = useState(0)
+  const key = `${t.id}@${t.at ?? ''}`
+  useEffect(() => {
+    if (evidence.has(key)) return
+    evidence.set(key, 'loading')
+    act<{ evidence?: Evidence }>({ type: 'evidence', task: t.id })
+      .then((r) => evidence.set(key, r.evidence ?? {}))
+      .catch(() => void evidence.delete(key))
+      .finally(() => tick((n) => n + 1))
+  }, [key])
+  const e = evidence.get(key)
+  return e && e !== 'loading' ? e : undefined
+}
+
+/** One review card wherever it comes up (Everything's chat, the space's chat and the task), answerable from any of
+ *  them. On a branch or worktree: "Mark as done and merge". Changed in the folder, or not a repo: "Mark as done".
+ *  "Not now" leaves it under Needs you; what you type next in that task goes to its agent. */
+export function ReviewCard({ t, ctx }: { t: Task; ctx: 'chat' | 'thread' }) {
+  const snap = useSnap()
+  const ev = useEvidence(t)
+  const [fold, setFold] = useState(false)
+  const [more, setMore] = useState(false)
+  const [, bump] = useState(0)
+  const Tile = registry.views.tile
+  // its buttons answer at once and wait together (pending.ts): Mark as done holds until the server's state moves on
+  const acts = useCardActs(`review:${t.id}`, `${tstate(t)}|${t.status ?? ''}|${t.mergeFailed ?? ''}`)
+  if (!snap) return null
+  const s = tstate(t)
+  if (s === 'done' || s === 'archived') return <DoneRow>{statusWord(t).word} · {t.name}</DoneRow>
+  const down = placeDown(snap, t.place)
+  const branch = onBranch(t)
+  const merging = t.status === 'merging' || !!t.accepting
+  const where = branch ? 'On its own branch' : t.repo === 'folder' ? 'Changed in the folder, no branch' : 'Not a repo'
+  const files = ev?.diff?.list ?? []
+  // what its checks say, in their own words where they have some ("site builds")
+  const checks = ev?.checks && ev.checks.state !== 'none' && ev.checks.state !== 'unknown' ? (ev.checks.state === 'passed' ? ev.checks.text || 'checks passed' : ev.checks.state === 'failed' ? 'checks failed' : 'checks running') : ''
+  const foldWords = files.length ? [`${files.length} ${files.length === 1 ? 'file' : 'files'} changed${branch ? '' : ' in the folder'}`, checks].filter(Boolean).join(' · ') : ''
+  const proof = t.proof ?? (typeof ev?.proof === 'string' ? ev.proof : ev?.proof?.id)
+  // what its agent said with ready: the short summary up top, its details folded under it (an older, too long summary
+  // keeps its first sentence and folds the rest)
+  const said = saidWords({ summary: t.summary ?? ev?.summary, details: t.details ?? ev?.details }) as { summary: string; details: string }
   return (
-    <FoldHeading name={name} fold={fold} flip={`machine:${name}`} count={count} className="pt-4" sticky>
-      <span className="flex min-w-0 items-center gap-1.5 text-[0.8125rem] text-fg2 phone:text-base">
-        <MachineGlyph m={machine} />
-        <h3 className="min-w-0 truncate font-normal">{name}</h3>
-      </span>
-    </FoldHeading>
-  )
-}
-
-/** a machine's mark, as the Spaces sidebar draws it */
-function MachineGlyph({ m }: { m?: Machine }) {
-  if (m?.emoji) return <span data-icon="emoji" aria-hidden className="-mr-0.5 grid w-[15px] shrink-0 place-items-center text-[0.9375rem] leading-none phone:w-4 phone:text-base">{m.emoji}</span>
-  const Plain = m?.here ? MonitorIcon : ServerIcon
-  return <Plain className="size-[15px] shrink-0 -mr-0.5 text-fg3 phone:size-4" />
-}
-
-/** a heading's fold: shut or open, and what a tap does (all: Alt/Option held, its siblings go the same way) */
-type Fold = { shut: boolean; toggle: (all: boolean) => void }
-
-/**
- * A heading that folds what is under it away, as the sidebar's tree does: the whole heading is the button, the
- * sidebar's chevron where the rows' dots are, its count at the end, shut or open. Alt/Option-click takes its siblings
- * with it. Without a fold (filtering: every match shows) it is just the heading, in the same place.
- */
-function FoldHeading({ name, fold, flip, className, children, count, sticky }: { name: string; fold?: Fold; flip?: string; className?: string; children: ReactNode; count?: number; sticky?: boolean }) {
-  const Icon = fold?.shut ? NextIcon : DownIcon
-  const inner = (
-    <>
-      {fold ? <Icon aria-hidden className={clsx(ic, '-mx-px text-fg3 group-hover/h:text-fg phone:mx-0')} /> : <span aria-hidden className={clsx(ic, '-mx-px phone:mx-0')} />}
-      {children}
-      {/* its count right by its name ("Ready 2"), not across the panel */}
-      {count ? <span className="shrink-0 text-[0.75rem] text-fg3 tabular-nums phone:text-[0.875rem]">{count}</span> : null}
-    </>
-  )
-  const look = 'flex min-h-8 w-full items-center gap-3 rounded-row px-2 text-left phone:min-h-11 phone:px-3'
-  return (
-    <div data-flip={flip} data-heading={name} className={clsx('px-1.5 phone:px-2', sticky && 'sticky top-(--stick,0px) z-1 bg-bg', className)}>
-      {fold ? (
-        <button
-          type="button"
-          aria-expanded={!fold.shut}
-          onClick={(e) => fold.toggle(e.altKey)}
-          className={clsx(look, 'press group/h cursor-pointer outline-none select-none hover:bg-hover keys:focus-visible:shadow-[inset_0_0_0_1.5px_var(--color-focus)] coarse:min-h-11')}
-        >
-          {inner}
+    <div className="card" data-card={`review:${t.id}`}>
+      {ctx === 'chat' && <span className="t tw"><StatusIcon t={t} time="none" />{t.name}</span>}
+      <span className="s">{ctx === 'chat' && t.work && <><WorkTag snap={snap} t={t} /> · </>}{where}</span>
+      {ctx === 'chat' && <TaskAgentSummary t={t} className="s" />}
+      <span>{said.summary || 'Ready for you to look at.'}</span>
+      {t.reviewerNotice && <span className="s">{t.reviewerNotice}</span>}
+      {said.details && (
+        <button type="button" className="fold" aria-expanded={more} onClick={() => setMore(!more)}>
+          <I n={more ? 'down' : 'right'} c="s16" />
+          Details
         </button>
+      )}
+      {more && said.details && <Markdown text={readable(said.details)} />}
+      {proof && Tile && <div className="atile"><Tile id={proof} /></div>}
+      {foldWords && (
+        <button type="button" className="fold" aria-expanded={fold} onClick={() => setFold(!fold)}>
+          <I n={fold ? 'down' : 'right'} c="s16" />
+          {foldWords}
+        </button>
+      )}
+      {fold && (
+        <div className="files">
+          {files.map((f) => {
+            const n = <>{f.path}<em>{[f.added ? `+${f.added}` : '', f.removed ? `−${f.removed}` : ''].filter(Boolean).join(' ')}</em></>
+            // with the Diff viewer on, a file opens its changes in the Changes pane
+            return has('diff') ? <button type="button" key={f.path} onClick={() => setUI({ pane: 'diff', task: null, art: null, artWide: false, diff: { src: `task:${t.id}`, file: f.path } })}>{n}</button> : <span key={f.path}>{n}</span>
+          })}
+        </div>
+      )}
+      {t.mergeFailed && <span className="s c-red">{t.mergeFailed}</span>}
+      {later.has(t.id) && <span className="s">Still here when you want it. Say what to change in the box below.</span>}
+      {down ? (
+        <span className="s">Can't reach {down.name}: this waits until the link is back</span>
       ) : (
-        <div className={look}>{inner}</div>
+        <>
+          <div className="acts">
+            <Btn disabled={waiting(acts.now) || merging} onClick={() => { later.add(t.id); bump((n) => n + 1) }}>Not now</Btn>
+            {merging ? (
+              <Btn kind={ctx === 'chat' ? 'str' : 'pri'} className="busy" aria-disabled aria-busy><I n="working" c="s16" />Merging…</Btn>
+            ) : (
+              <ActBtn acts={acts} id="accept" kind={ctx === 'chat' ? 'str' : 'pri'} busy={branch ? 'Merging…' : 'Marking as done…'} run={() => attempt({ type: 'accept', task: t.id })}>
+                {branch ? 'Mark as done and merge' : 'Mark as done'}
+              </ActBtn>
+            )}
+          </div>
+          <ActError acts={acts} />
+        </>
       )}
     </div>
   )
 }
 
-/** A group's label (Working, Done, a space): folds its tasks away, and its Show all with them */
-function GroupHeading({ label, note, count, flip, fold }: { label: string; note?: string; count: number; flip?: string; fold?: Fold }) {
+/** An agent that crashed or was cut off is never started again by Shepherdr on its own: a card with the reason and
+ *  Restart. Stopped by you: the next message carries on. */
+export function StoppedCard({ t }: { t: Task }) {
+  const acts = useCardActs(`stopped:${t.id}`, `${tstate(t)}|${t.stopped?.why ?? ''}|${t.stopped?.by ?? ''}`)
+  if (!t.stopped || t.stopped.by === 'you') return null
   return (
-    <FoldHeading name={label} fold={fold} flip={flip} count={count} className="pt-3">
-      <span className="min-w-0 truncate text-[0.75rem] font-medium text-fg2 phone:text-[0.875rem]">
-        {label}
-        {/* by space on All machines, the machine it is on */}
-        {note ? <span className="font-normal opacity-75"> · {note}</span> : null}
-      </span>
-    </FoldHeading>
-  )
-}
-
-/** By place: a space's name over its work, its emoji beside it if it has one; the whole heading folds it */
-function SpaceHeading({ group: g, count, fold }: { group: Pick<TaskGroup, 'label' | 'emoji' | 'key'>; count: number; fold?: Fold }) {
-  return (
-    // indented under its machine's heading, its icon (the space's emoji, else #) level with the machine's name's room
-    <FoldHeading name={g.label} fold={fold} flip={`group:${g.key}`} count={count} className="pt-2 pl-5 phone:pl-6" sticky>
-      <span className="flex min-w-0 items-center gap-1.5 text-[0.8125rem] text-fg2 phone:text-base">
-        {g.emoji ? <span data-icon="emoji" aria-hidden className="-mr-0.5 grid w-[15px] shrink-0 place-items-center text-[0.9375rem] leading-none phone:w-4 phone:text-base">{g.emoji}</span> : <HashIcon className="size-[15px] shrink-0 -mr-0.5 text-fg3 phone:size-4" />}
-        <span className="min-w-0 truncate">{g.label}</span>
-      </span>
-    </FoldHeading>
-  )
-}
-
-/** a Done time today, on this device's clock */
-const isToday = (ms?: number) => !!ms && new Date(ms).toDateString() === new Date().toDateString()
-
-/** Done, shut: one quiet line, "3 done today" (or "12 done", some older), a tap shows them */
-function DoneLine({ count, today, onClick }: { count: number; today: boolean; onClick: () => void }) {
-  return (
-    <div data-flip="group:done" className="px-1.5 pt-2 phone:px-2">
-      <button type="button" aria-expanded={false} onClick={onClick}
-        className="press flex min-h-8 w-full items-center gap-3 rounded-row px-2 text-left text-[0.75rem] text-fg3 outline-none hover:bg-hover hover:text-fg2 keys:focus-visible:shadow-[inset_0_0_0_1.5px_var(--color-focus)] coarse:min-h-11 phone:min-h-11 phone:px-3 phone:text-[0.875rem]">
-        <NextIcon aria-hidden className={clsx(ic, '-mx-px phone:mx-0')} />
-        <span className="tabular-nums">{count} done{today ? ' today' : ''}</span>
-      </button>
+    <div className="card" data-card={`stopped:${t.id}`}>
+      <span className="t c-red">Stopped</span>
+      <TaskAgentSummary t={t} className="s" />
+      <span>{t.stopped.why || (t.stopped.by === 'limit' ? "It hit its plan's limit." : 'Its agent is no longer running.')}</span>
+      <div className="acts">
+        <ActBtn acts={acts} id="restart" kind="pri" busy="Restarting…" run={() => attempt({ type: 'task-resume', chat: taskChat(t) })}>Restart</ActBtn>
+      </div>
+      <ActError acts={acts} />
     </div>
   )
 }
 
-/** Filter tasks: by id, title, status line or summary, as you type; ↑ ↓ pick one of what is left and Enter opens it */
-function TaskFilter({ listKey, order }: { listKey: string; order: Task[] }) {
-  const value = useUI((u) => u.filter[`${listKey}|tasks`] ?? '')
-  const cur = useUI((u) => (u.kb ? u.cur : -1))
-  // its key, where there is a keyboard
-  const keys = useUI((u) => u.device === 'desktop' || u.kb)
+/** its agent's alert while it stands (#1561): its words, say a guard's one-time approval code, and Copy */
+function AlertCard({ a }: { a: Alert }) {
   return (
-    <FilterBox
-      label="Filter tasks"
-        hint={keys ? 'F' : undefined}
-      value={value}
-      onChange={(q) => setFilter(listKey, 'tasks', q)}
-      onKey={(e) => {
-        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-          e.preventDefault()
-          keysMoved('cursor')
-          setUI({ kb: true, cur: Math.max(0, Math.min(order.length - 1, cur + (e.key === 'ArrowDown' ? 1 : -1))) })
-        } else if (e.key === 'Enter' && order[Math.max(0, cur)]) {
-          e.preventDefault()
-          openTask(order[Math.max(0, cur)].id)
-        }
-      }}
-    />
-  )
-}
-
-/** Under a group cut to its latest Done tasks, "Show 91 more"; once they all show, "Show less": a quiet row, not a call to act */
-function DoneToggle({ more, onClick }: { more: number; onClick: () => void }) {
-  return (
-    <div className="px-1.5 phone:px-2">
-      <button
-        type="button"
-        aria-expanded={!more}
-        className="press flex min-h-8 items-center gap-1 rounded-full px-2.5 text-[0.75rem] font-medium text-fg3 hover:text-fg2 keys:focus-visible:shadow-[inset_0_0_0_1.5px_var(--color-focus)] focus-visible:outline-none coarse:min-h-11 phone:min-h-11 phone:px-3 phone:text-[0.875rem]"
-        onClick={onClick}
-      >
-        {more ? `Show ${more} more` : 'Show less'}
-        <DownIcon aria-hidden className={clsx('size-3.5 shrink-0', !more && 'rotate-180')} />
-      </button>
+    <div className="card" data-card={`alert:${a.id}`}>
+      <span className="t">{alertWhat(a)}</span>
+      {a.body && <span>{a.body}</span>}
+      {a.body && (
+        <div className="acts">
+          <Btn onClick={(e) => void copyText(a.body, e.currentTarget).then((ok) => ok && notice('Copied'))}>Copy</Btn>
+        </div>
+      )}
     </div>
   )
 }
 
-/** At the very bottom of a list's tasks, once it has archived ones: "Archived · 12", opening them */
-function ArchivedLink({ list }: { place: Place; list?: ListView }) {
-  const snap = useSnap()!
-  const n = list ? archivedIn(snap, list).length : 0
-  if (!n) return null
+/** In a chat: the cards of the tasks that need the person there (a review, a stopped agent), each where it came up.
+ *  The app puts them there from each task's status, not an agent. In a task: its own review or stopped card. */
+function taskCards(snap: Snapshot, thread: Thread): { key: string; at?: number; past?: boolean; after?: (m: Message) => boolean; node: ReactNode }[] {
+  // a task handed in: its card while it waits, and where the card was, one quiet line once it is done
+  const reviewing = (t: Task) => tstate(t) === 'ready' || t.status === 'merging' || !!t.accepting || (tstate(t) === 'done' && !t.quiet && !!t.needsAtWas)
+  const halted = (t: Task) => tstate(t) === 'ask' && !!t.stopped && t.stopped.by !== 'you'
+  if (thread.task) {
+    const t = thread.task
+    const alert = taskAlerts(snap).get(t.id)
+    // each where it came up among the messages, never held at the end (SHEP-419)
+    // a Ready card still waiting goes below what was said after it (#1475)
+    return [...(reviewing(t) ? [{ key: `review:${t.id}`, at: t.needsAt ?? t.needsAtWas, past: tstate(t) === 'done', after: () => true, node: <ReviewCard t={t} ctx="thread" /> }] : []), ...(halted(t) ? [{ key: `stopped:${t.id}`, at: t.needsAt, node: <StoppedCard t={t} /> }] : []), ...(alert ? [{ key: `alert:${alert.id}`, at: alert.at, after: () => true, node: <AlertCard a={alert} /> }] : [])]
+  }
+  // cards stay in the chat that asked (SHEP-325): a space's Tasks also holds what works in its folder, its chat does not
+  const mine = tasksIn(snap, thread.place).filter((t) => isEverything(snap, thread.place) || t.place === thread.place)
+  return [
+    ...mine.filter(reviewing).map((t, i) => ({ key: `review:${t.id}`, at: snap.demo ? new Date().setHours(7, 30, 0, i + 1) : t.needsAt ?? t.needsAtWas, past: tstate(t) === 'done', after: (m: Message) => m.news?.task === t.id, node: <ReviewCard t={t} ctx="chat" /> })),
+    ...mine.filter(halted).map((t) => ({
+      key: `stopped:${t.id}`,
+      at: t.needsAt,
+      node: (
+        <>
+          <button type="button" className="ref" onClick={() => open(t)}><StatusIcon t={t} time="side" />{t.name}</button>
+          <StoppedCard t={t} />
+        </>
+      ),
+    })),
+  ]
+}
+
+/* ---------- an open task ---------- */
+
+/** An open task's header. In the pane: Back to tasks, and Maximize, which gives it the middle. Maximized (SHEP-435,
+ *  as Linear's and Notion's peek opened as a full page): Minimize in Back's place puts it back in the pane, and its
+ *  space shows under its title, so where it sits and the way back are in sight. */
+function TaskHead({ task: t, where, scrolled }: { task: Task; where: 'chat' | 'pane'; scrolled?: boolean }) {
+  const ph = useUI((u) => u.phone)
+  const hidden = useUI(sideHidden)
+  const snap = useSnap()
+  const thread: Thread = { chat: taskChat(t), place: t.place, task: t, where }
+  const big = where === 'chat'
+  // #1473: how it is doing, live, as its row in the list: its ring and its words (maximized, then its space)
+  const live = (snap && snap.tasks.find((x) => x.id === t.id)) || t
+  const line = headLine(live)
   return (
-    // a button, not a list row: it opens a view, it is not a task
-    <div data-flip="archived" className="mt-2 border-t border-line px-1.5 pt-1.5 phone:px-2">
-      <button type="button" className={clsx(rowClass(), 'w-full text-left')} onClick={() => setUI({ archived: list!.key, cur: 0 })}>
-        <span className="flex min-w-0 flex-1 items-center gap-2 text-fg2">
-          <ArchivedIcon aria-hidden className={`${ic} text-fg3`} />
-          <span className="truncate">Archived</span>
+    <Hd
+      back={big ? undefined : { label: 'Back to tasks', run: () => setUI({ task: null }) }}
+      lead={big ? <>{hidden && !ph && <IB icon="panel" label="Show the list" onClick={showList} />}<IB icon="shrink" label="Minimize" onClick={minimize} /></> : undefined}
+      title={t.name}
+      sub={
+        <span className="hline">
+          <StatusIcon t={live} time="none" />
+          <span>{big && snap ? `${line} · in ${spaceLabel(snap, t.place)}` : line}</span>
+          <TaskAgentSummary t={live} className="head-agent" />
         </span>
-        <Meta>{n}</Meta>
-        <NextIcon aria-hidden className={`${ic} text-fg3`} />
-      </button>
+      }
+      scrolled={scrolled}
+    >
+      {registry.taskHeader.map((h, i) => <h.View key={i} thread={thread} />)}
+      <IB icon="dots" label="More" aria-haspopup="menu" onClick={(e) => taskMenu(e.currentTarget, t, 'thread')} />
+      {/* maximized, the space header's own buttons (Artifacts, Tasks) open the pane beside it */}
+      {big && !ph && registry.header.map((h, i) => <h.View key={`h${i}`} thread={thread} />)}
+      {where === 'pane' && !ph && <IB icon="expand" label="Maximize" onClick={() => maximize(t.id)} />}
+      {where === 'pane' && !ph && <IB icon="x" label="Close" onClick={() => togglePane(null)} />}
+    </Hd>
+  )
+}
+
+/** the status line: its status, time left, its machine (SHEP-322: never its key; its pull request is in the strip under
+ *  it, SHEP-348) */
+function TaskTop({ task: t }: { task: Task }) {
+  const snap = useSnap()
+  if (!snap) return null
+  const w = statusWord(t)
+  const left = leftWords(etaOf(t))
+  const strong = w.tone === 'ask' || w.tone === 'ready' || w.tone === 'red'
+  return (
+    <div className="status">
+      {strong ? <b className={w.tone === 'ask' ? 'c-red' : `c-${w.tone}`}>{w.word}</b> : w.word}
+      {left && <span>· {left}</span>}
+      {t.work ? <span>· <WorkTag snap={snap} t={t} /></span> : <span>· {machineLabel(snap, t.on)}</span>}
     </div>
   )
 }
 
-/** The Archived view, as the window's: the search field stays (it narrows them too; no filter row), Back to the
- *  tasks (Esc too), its heading and count, then the archived tasks, the latest archived first */
-function ArchivedList({ list: view }: { list: ListView }) {
+/** the one quiet line under it: the space that asked for it, a tap opens that chat */
+function AskedIn({ snap, t }: { snap: Snapshot; t: Task }) {
+  const words = askedWords(snap, t)
+  if (!words || !t.asked) return null
+  const id = t.asked
+  return <button type="button" className="asked lk" onClick={() => go(id)}>{words}</button>
+}
+
+function TaskPane({ t }: { t: Task }) {
   const snap = useSnap()!
-  const q = useUI((u) => filterOf(u, view.search, 'tasks'))
-  const list = archivedIn(snap, view).filter((t) => !q || found(snap, t, q))
-  const back = () => setUI({ archived: null, cur: 0 })
-  useEffect(() => {
-    const on = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented || (e.target as HTMLElement)?.closest?.('input, textarea, [role=menu], [role=dialog]')) return
-      e.preventDefault()
-      back()
-    }
-    addEventListener('keydown', on)
-    return () => removeEventListener('keydown', on)
-  }, [])
+  const ui = useUI()
+  const thread: Thread = { chat: taskChat(t), place: t.place, task: t, where: 'pane' }
+  const down = placeDown(snap, t.place)
+  const Body = registry.chatBody.find((b) => b.when(ui, thread))?.View
+  const Messages = registry.views.messages
+  const Box = registry.views.box
+  const drawer = registry.drawer.find((d) => d.when(ui, thread))
+  return (
+    <PaneFrame
+      head={(sc) => <TaskHead task={t} where="pane" scrolled={sc} />}
+      scrollKey={thread.chat}
+      foot={!down && !Body && Box ? (
+        <>
+          {registry.aboveBox.filter((a) => a.inPane).map((a, i) => <a.View key={i} thread={thread} />)}
+          <Box thread={thread} placeholder={placeholderOf(snap, thread)} />
+        </>
+      ) : undefined}
+      drawer={drawer && (
+        <>
+          <div className="rzh" {...edge('term')} />
+          <div className="tdr"><drawer.View thread={thread} /></div>
+        </>
+      )}
+    >
+      <div className="msgs">
+        {down ? (
+          <Empty title={`Can't reach ${down.name}`}>{down.unreachableSince ? `Last seen ${down.unreachableSince}. ` : ''}Work there carries on, and shows here when the link is back.</Empty>
+        ) : Body ? (
+          <Body thread={thread} />
+        ) : (
+          <>
+            <TaskTop task={t} />
+            <GitStrip t={t} />
+            <AskedIn snap={snap} t={t} />
+            {Messages && <Messages thread={thread} />}
+          </>
+        )}
+      </div>
+    </PaneFrame>
+  )
+}
+
+/* ---------- the list ---------- */
+
+function TaskRow({ snap, t, tag, alert }: { snap: Snapshot; t: Task; tag: boolean; alert?: Alert }) {
+  const cur = useUI((u) => u.task === t.id)
+  const down = placeDown(snap, t.place)
+  const s = tstate(t)
+  const sub = down ? `Can't reach ${down.name} · last seen ${{ ask: 'asking', working: 'working', ready: 'ready', next: 'waiting', done: 'done', archived: 'done' }[s]}` : taskLine(t)
+  const when = down ? '' : taskWhen(t)
+  // a slide to the right replies to it in the space's chat, as to a message (Reply in chat)
+  const { on, slide, armed, skip, moving } = useSlide(() => replyToTask(t))
+  return (
+    <div className="rowx tsl" data-task-row={t.id} {...on}>
+      <SlideHint slide={slide} armed={armed} />
+      <button type="button" className={cx('row row2 tk', down && 'dim', moving.className)} style={moving.style} onTransitionEnd={moving.onTransitionEnd} aria-current={cur} onClick={() => (skip.current ? void (skip.current = false) : open(t))}>
+        <StatusIcon t={t} dim={!!down} />
+        <span className="n">
+          <span className="l1">{t.name}</span>
+          {alert && !down ? (
+            <>
+              <span className="l2 alw">{alertWhat(alert)}</span>
+              {alert.body && <span className="l2">{alert.body}</span>}
+            </>
+          ) : sub && <span className="l2">{sub}</span>}
+          <TaskAgentSummary t={t} className="l2" />
+          {tag && t.work && <RepoLine snap={snap} t={t} />}
+        </span>
+        {when && <span className="v">{when}</span>}
+      </button>
+      <IB icon="dots" label={`More for ${t.name}`} aria-haspopup="menu" className={moving.className} style={moving.style} onClick={(e) => taskMenu(e.currentTarget, t, 'row')} />
+    </div>
+  )
+}
+
+/** a repo's tasks: its name, folder and machine, and its space, or "Make it a space" when none works there */
+function RepoHead({ snap, r }: { snap: Snapshot; r: Repo }) {
+  const sp = spaceOnFolder(snap, r)
+  const n = r.tasks.length
+  const facts = [r.short !== r.name ? r.short : '', snap.machines.length > 1 ? machineLabel(snap, r.machine) : '', `${n} ${n === 1 ? 'task' : 'tasks'}`].filter(Boolean).join(' · ')
+  return (
+    <div className="rhead">
+      <I n="folder" />
+      <span className="n">
+        <span className="l1">{r.name}</span>
+        <span className="l2">{facts}</span>
+      </span>
+      {sp ? (
+        <Btn onClick={() => go(sp.id)}>Open {spaceLabel(snap, sp.id)}</Btn>
+      ) : (
+        <Btn onClick={() => newSpaceDialog(r.machine, { name: r.repo ? r.name : '', folder: r.short })}>Make it a space</Btn>
+      )}
+      <IB icon="x" label="Show all tasks" onClick={() => setTF((x) => ({ ...x, repo: [] }))} />
+    </div>
+  )
+}
+
+function Now({ snap, place }: { snap: Snapshot; place: string }) {
+  const ui = useUI()
+  const f = ui.tf
+  // one repo picked: its head on top (its space, or Make it a space), and the rows leave out its tag
+  const repo = f.repo.length === 1 ? reposOf(snap).find((r) => r.key === f.repo[0]) : undefined
+  const top = repo && <RepoHead snap={snap} r={repo} />
+  const alerts = taskAlerts(snap)
+  const filtered = filterTasks(snap, f, place)
+  const byId = new Map(filtered.filter((t) => !t.archived).map((t) => [t.id, t]))
+  const queued = snap.needs.flatMap((n) => {
+    const task = n.task ? byId.get(n.task) : undefined
+    return n.question?.queued && task ? [{ task, question: n.question }] : []
+  })
+  const groups = nowGroups(filtered, alerts).filter((g) => g.tasks.length || (g.name === 'Needs you' && queued.length))
+  if (!groups.length)
+    return snap.tasks.length ? (
+      <>
+        {top}
+        <Empty title="No tasks match">
+          <Btn onClick={() => setUI({ tf: NO_FILTER })}>Clear filter</Btn>
+        </Empty>
+      </>
+    ) : (
+      <Empty>No tasks yet. Ask in a chat to add one.</Empty>
+    )
   return (
     <>
-      <TaskFilter listKey={view.search} order={list} />
-      <div>
-        {/* one header row, as a group's: Back to the tasks, its name and how many */}
-        <div className="flex min-h-9 items-center gap-1 pt-2 pr-4 pl-1.5 text-[0.75rem] font-medium text-fg3 phone:pt-2.5 phone:pr-5 phone:pl-2 phone:text-[0.875rem]">
-          <IconButton label="Back to tasks" onClick={back}>
-            <BackIcon className={ic} />
-          </IconButton>
-          <h3 className="min-w-0 flex-1 truncate">Archived</h3>
-          {list.length ? <span className="shrink-0 tabular-nums">{list.length}</span> : null}
-        </div>
-        {list.length ? (
-          <List>
-            {list.map((t, i) => (
-              <TaskRow key={t.id} t={t} ix={i} where={whereOf(snap, t, { machine: true, project: true })} />
-            ))}
-          </List>
-        ) : (
-          <Empty className="pt-0.5 text-fg3">{q ? `No archived tasks match “${q}”.` : 'No archived tasks. Done tasks come here on their own.'}</Empty>
-        )}
-        <Empty className="pt-3 text-fg3">Archived tasks keep their chat and summary. Search finds them too.</Empty>
-      </div>
+      {top}
+      {groups.map((g) => {
+        // Done and Archived start folded; the others open
+        const o = ui.open[g.name] ?? !['Done', 'Archived'].includes(g.name)
+        const shown = g.name === 'Done' ? g.tasks.slice(0, ui.doneShown) : g.tasks
+        const questions = g.name === 'Needs you' ? queued : []
+        return (
+          <div key={g.name} style={{ display: 'contents' }}>
+            <button type="button" className="grp" aria-expanded={o} onClick={() => setUI({ open: { ...ui.open, [g.name]: !o } })}>
+              {g.name} · {g.tasks.length + questions.length}
+              <I n="down" c="s16" />
+            </button>
+            {o && shown.map((t) => <TaskRow key={t.id} snap={snap} t={t} tag={!repo} alert={alerts.get(t.id)} />)}
+            {o && questions.map(({ task, question }) => <Row key={question.id} icon="chat"
+              label={question.title} sub={task.name} onClick={() => { openTask(task.id); setUI({ jump: question.id }) }} />)}
+            {o && shown.length < g.tasks.length && (
+              <button type="button" className="grp" onClick={() => setUI({ doneShown: ui.doneShown + 20 })}>Show more</button>
+            )}
+          </div>
+        )
+      })}
     </>
   )
 }
 
-/** more than one machine has tasks or automations: only then can the list go by machine (the window's `multi`) */
-function multiMachine(snap: Snapshot) {
-  return new Set([...snap.tasks.map((t) => t.on), ...Object.values(snap.automations ?? {}).flat().map((a) => a.machine || snap.host)]).size > 1
+/* ---------- the filter ---------- */
+
+const setTF = (f: (tf: TaskFilter) => TaskFilter) => setUI((ui) => ({ tf: f(clean(ui.tf)) }))
+
+/** a box in a multi-select row: ticked when the choice is on */
+const Tick = ({ on }: { on: boolean }) => <span className={cx('cbx', on && 'on')} aria-hidden="true">{on && <I n="check" />}</span>
+
+/** the menu (a sheet on a phone): the quick choices, then State, Machine, Space and Repo, each a multi-select under its
+ *  name, in the list's filter rhythm (MenuGroup); it stays open while you pick. Each row: its box, its name (a space's or
+ *  repo's machine quiet beside it when there are several) and how many tasks it has. Its body scrolls, fading at the
+ *  edge with more; Clear stays at its foot while a filter is on. A long Space or Repo list gets a search box. */
+function FilterMenu() {
+  const snap = useSnap()
+  const f = useUI((u) => u.tf)
+  const at = useUI((u) => u.at)
+  const [qs, setQs] = useState<Record<string, string>>({})
+  const body = useRef<HTMLDivElement>(null)
+  const [fade, setFade] = useState({ up: false, down: false })
+  const look = () => {
+    const el = body.current
+    if (!el) return
+    const next = { up: el.scrollTop > 1, down: el.scrollHeight - el.scrollTop - el.clientHeight > 1 }
+    setFade((was) => (was.up === next.up && was.down === next.down ? was : next))
+  }
+  useLayoutEffect(() => {
+    look()
+    const el = body.current
+    const ro = el && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(look) : null
+    if (el) ro?.observe(el)
+    return () => ro?.disconnect()
+  })
+  if (!snap) return null
+  const inSpace = !!at && !isEverything(snap, at)
+  const machines = new Set(snap.machines.map((m) => m.machine)).size > 1
+  const check = (key: string, label: ReactNode, on: boolean, run: () => void, n?: number) => (
+    <Row key={key} lead={<Tick on={on} />} label={label} value={n ? String(n) : undefined} role="menuitemcheckbox" aria-checked={on} onClick={run} />
+  )
+  const group = (key: GroupKey, name: string) => {
+    const all = choices(snap, key, f)
+    if (all.length < 2 && !f[key].length) return null
+    const many = (key === 'space' || key === 'repo') && all.length > 8
+    const q = qs[key] ?? ''
+    const shown = many && q ? all.filter((c) => `${c.label} ${c.machine ?? ''}`.toLowerCase().includes(q.toLowerCase())) : all
+    const find = key === 'space' ? 'Find a space' : 'Find a repo'
+    return (
+      <MenuGroup key={key} cap={name}>
+        {many && <input className="inp tfq" name={`${key}-search`} aria-label={find} placeholder={find} value={q} onChange={(e) => setQs({ ...qs, [key]: e.target.value })} />}
+        {shown.map((c) => {
+          const where = machines && c.machine ? c.machine : ''
+          const label = where ? <><span className="tft">{c.label}</span><span className="tfw">{where}</span></> : c.label
+          return check(c.id, label, f[key].includes(c.id), () => setTF((x) => toggle(x, key, c.id)), c.n)
+        })}
+        {many && q && !shown.length && <p className="tfnone">Nothing called “{q}”</p>}
+      </MenuGroup>
+    )
+  }
+  const on = filterOn(snap, f, at)
+  const picked = chipsOf(snap, f, at).length
+  return (
+    <div className="tfm">
+      <div ref={body} className="tfb" onScroll={look} data-up={fade.up || undefined} data-down={fade.down || undefined}>
+        <MenuGroup>
+          {inSpace && check('here', `${spaceLabel(snap, at)} only`, f.here, () => setTF((x) => ({ ...x, here: !x.here })))}
+          {check('hideDone', 'Hide done', f.hideDone, () => setTF((x) => ({ ...x, hideDone: !x.hideDone, state: x.hideDone ? x.state : x.state.filter((s) => s !== 'done' && s !== 'archived') })))}
+        </MenuGroup>
+        {group('state', 'State')}
+        {group('machine', 'Machine')}
+        {group('space', 'Space')}
+        {group('repo', 'Repo')}
+      </div>
+      {on && (
+        <div className="tff">
+          <Row icon="x" label="Clear filters" value={`${picked} on`} role="menuitem" onClick={() => setUI({ tf: NO_FILTER })} />
+        </div>
+      )}
+    </div>
+  )
 }
 
-/** The Tasks header's ⋯: narrow the list to the space picked (the one thing the old chip row had that the toggle doesn't) */
-function TasksMenu(_: { place: Place }) {
-  const here = useUI((u) => u.thisSpace)
-  const phone = useUI((u) => u.device === 'phone')
-  const [open, setOpen] = useState(false)
-  const B = phone ? RoundButton : IconButton
+/** the filter button: the sidebar's, with a dot while a filter is on; its menu stays inside the panel, lined up with it */
+function FilterButton() {
+  const snap = useSnap()
+  const f = useUI((u) => u.tf)
+  const at = useUI((u) => u.at)
+  const on = !!snap && filterOn(snap, f, at)
   return (
-    <div className="relative">
-      <B
-        label="Tasks options"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        className={clsx('rounded-full!', phone ? 'aria-expanded:bg-line2' : 'aria-expanded:bg-hover')}
-        onClick={() => setOpen(!open)}
-      >
-        <MoreIcon className={ic} />
-      </B>
-      {open ? (
-        <Menu label="Tasks options" onClose={() => setOpen(false)} className="absolute top-full right-0 z-21 mt-1.5 max-w-[calc(100vw-24px)] origin-top-right">
-          <MenuItem role="menuitemcheckbox" aria-checked={here} icon={here ? <CheckIcon className={ic} /> : null} onClick={() => { setOpen(false); setThisSpace(!here) }}>
-            Only this space
-          </MenuItem>
-        </Menu>
-      ) : null}
+    <IB icon="filter" label={on ? 'Filter tasks (on)' : 'Filter tasks'} aria-haspopup="menu" data-marks="" onClick={(e) => openMenu(e.currentTarget, () => <FilterMenu />, { label: 'Filter tasks', within: e.currentTarget.closest('.hd')?.parentElement })}>
+      {on && <span className="fdot" />}
+    </IB>
+  )
+}
+
+/** the choices that are on, each taken off by its ✕ */
+function Chips({ snap }: { snap: Snapshot }) {
+  const f = useUI((u) => u.tf)
+  const at = useUI((u) => u.at)
+  const chips = chipsOf(snap, f, at)
+  if (!chips.length) return null
+  return (
+    <div className="fchips tfc" role="list" aria-label="Filters on">
+      {chips.map((c) => (
+        <span key={c.key} className="fchip" role="listitem">
+          <I n={c.icon} c="s16" />
+          <span className="tfl">{c.label}</span>
+          <button type="button" aria-label={`Remove ${c.label}`} onClick={() => setTF(c.off)}><I n="x" c="s16" /></button>
+        </span>
+      ))}
     </div>
+  )
+}
+
+function TasksPane() {
+  const snap = useSnap()
+  const ui = useUI()
+  if (!snap) return null
+  const t = ui.task ? snap.tasks.find((x) => x.id === ui.task) : undefined
+  if (t) return <TaskPane t={t} />
+  const Scheduled = has('schedules') ? registry.views.scheduled : undefined
+  const tab = Scheduled ? ui.tab : 'Now'
+  const now = tab === 'Now' || !Scheduled
+  // the schedules keep their space's own; the filter is Now's
+  const inSp = now || isEverything(snap, ui.at) ? '' : ` in ${spaceLabel(snap, ui.at)}`
+  return (
+    <PaneFrame
+      head={(sc) => (
+        <Hd title={`Tasks${inSp}`} pad={ui.phone ? 12 : 4} scrolled={sc}>
+          {now && <FilterButton />}
+          {!ui.phone && <IB icon="x" label="Close" onClick={() => togglePane(null)} />}
+        </Hd>
+      )}
+    >
+      {Scheduled && (
+        <div className="tabs" role="tablist">
+          {(['Now', 'Scheduled'] as const).map((n) => (
+            <button type="button" key={n} className="tab" role="tab" aria-selected={tab === n} aria-pressed={tab === n} onClick={() => setUI({ tab: n })}>{n}</button>
+          ))}
+        </div>
+      )}
+      {now && <Chips snap={snap} />}
+      {now ? <Now snap={snap} place={ui.at} /> : <Scheduled place={ui.at} />}
+    </PaneFrame>
+  )
+}
+
+function TasksButton() {
+  const snap = useSnap()
+  const on = useUI((u) => u.pane === 'tasks')
+  const at = useUI((u) => u.at)
+  const tf = useUI((u) => u.tf)
+  return (
+    <IB icon="tasks" label="Tasks" pressed={on} onClick={() => togglePane('tasks')}>
+      {snap && <Cnt n={filterCount(snap, tf, at)} />}
+    </IB>
   )
 }
 
 export default definePlugin({
   name: 'tasks',
   setup(reg) {
-    reg.views.tasks = TaskList
-    reg.views.tasksMenu = TasksMenu
-    reg.views.taskActions = TaskActions
-    // the window's Automations group is the list's own (last, before Archived): only the Archived row is a footer
-    reg.tasksFooter.push(ArchivedLink)
+    reg.header.push({ order: 50, View: TasksButton })
+    reg.bar.push({ order: 10, pane: 'tasks', label: 'Tasks', icon: 'tasks', count: (snap, place) => filterCount(snap, getState().ui.tf, place) })
+    reg.panes.push({ id: 'tasks', View: TasksPane })
+    reg.views.taskHead = TaskHead
+    reg.views.taskTop = TaskTop
+    reg.chatCards.push({ order: 20, cards: taskCards })
+    reg.commands.push(...taskCommands())
   },
 })
+
+/* ---------- commands: the palette's rows and their shortcuts ---------- */
+
+const ready = () => { const t = focusTask(); return t && tstate(t) === 'ready' && !t.accepting && t.status !== 'merging' ? t : undefined }
+const shownRows = () => [...document.querySelectorAll<HTMLElement>('.col [data-task-row]')].map((r) => r.dataset.taskRow!)
+/** J and K: the next or previous task of the Tasks pane's list, opened */
+function step(by: 1 | -1) {
+  const ids = shownRows()
+  if (!ids.length) return
+  const at = ids.indexOf(getState().ui.task ?? '')
+  const id = ids[at < 0 ? (by > 0 ? 0 : ids.length - 1) : Math.min(ids.length - 1, Math.max(0, at + by))]
+  const t = getState().snap?.tasks.find((x) => x.id === id)
+  if (t) open(t)
+  document.querySelector(`[data-task-row="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' })
+}
+
+/** G T opens Tasks (Linear's and GitHub's "go to"); J/K step through them (Gmail, Linear); E is Mark as done on the task
+ *  in focus when it waits for you, as its card's button (Superhuman, Linear), H its Not now; C asks for a new task
+ *  (Linear's create); F maximizes; Cmd+. stops its agent (the Mac's own cancel) */
+function taskCommands(): Command[] {
+  const open1 = () => !!focusTask()
+  return [
+    { id: 'tasks.open', title: 'Open Tasks', area: 'Go to', icon: 'tasks', keys: ['G T'], words: 'pane panel list show', run: () => setUI((ui) => (ui.pane === 'tasks' && !ui.task ? {} : { pane: 'tasks', task: null, art: null, artWide: false })) },
+    { id: 'tasks.next', title: 'Next task', area: 'Tasks', icon: 'down', keys: ['J'], when: () => getState().ui.pane === 'tasks', run: () => step(1) },
+    { id: 'tasks.prev', title: 'Previous task', area: 'Tasks', icon: 'up', keys: ['K'], when: () => getState().ui.pane === 'tasks', run: () => step(-1) },
+    { id: 'tasks.new', title: 'New task', area: 'Tasks', icon: 'plus', keys: ['C'], words: 'create add make', when: () => !!getState().snap?.places.length, run: () => {
+      const { snap, ui } = getState()
+      const chat = snap?.places.find((p) => p.id === ui.at)?.chat
+      if (ui.max) setUI({ max: null })
+      // a task is made by asking the space's Assistant: the box starts the ask
+      requestAnimationFrame(() => focusBox(chat, 'New task: '))
+    } },
+    { id: 'tasks.done', title: 'Mark as done and merge', area: 'Tasks', icon: 'check', keys: ['E'], words: 'accept merge approve finish', when: () => !!ready(), run: () => {
+      const t = ready()
+      if (t) void tryAct({ type: 'accept', task: t.id }, undefined, onBranch(t) ? 'Merging…' : 'Marking as done…')
+    } },
+    { id: 'tasks.later', title: 'Not now', area: 'Tasks', icon: 'clock', keys: ['H'], words: 'later skip review', when: () => !!ready() && !later.has(ready()!.id), run: () => {
+      const t = ready()
+      if (!t) return
+      later.add(t.id)
+      notice('Not now: it stays under Needs you')
+    } },
+    { id: 'tasks.stop', title: 'Stop the agent', area: 'Tasks', icon: 'stop', keys: ['Mod+.'], words: 'stop pause cancel interrupt', when: () => { const c = focusChat(); const { snap } = getState(); const t = focusTask(); return !!c && !!snap && (t ? tstate(t) === 'working' : !!snap.places.find((p) => p.id === getState().ui.at)) }, run: () => {
+      const c = focusChat()
+      if (c) void tryAct({ type: 'stop', chat: c }, undefined, 'Stopping…')
+    } },
+    { id: 'tasks.max', title: 'Maximize the task', area: 'Tasks', icon: 'expand', keys: ['F'], words: 'minimize full focus expand shrink', when: () => !getState().ui.phone && (open1() || !!getState().ui.max), run: () => {
+      const { ui } = getState()
+      if (ui.max && (!ui.task || ui.pane !== 'tasks')) return minimize()
+      const t = focusTask()
+      if (t) ui.max === t.id ? minimize() : maximize(t.id)
+    } },
+    { id: 'tasks.rename', title: 'Rename the task', area: 'Tasks', icon: 'pen', words: 'name title', when: open1, run: () => {
+      const t = focusTask()
+      if (t) renameDialog(t.name, (name) => tryAct({ type: 'task-rename', chat: taskChat(t), name }))
+    } },
+  ]
+}
+
+export { notice }

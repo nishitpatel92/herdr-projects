@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { expand, expandTasks, hasMention, match, matchTasks, parseTask, pickInto, pickTaskInto, plain, reachable, split, taskToken, token, typing, typingTask } from "./mentions.js";
 import { mentionedIn } from "./send.js";
 
-// A reach map as herdr-task draws it: here (mini) links to vm-demo over herdr-core, and through it to vm-x; laptop is a
+// A reach map as shepherdr-task draws it: here (mini) links to vm-demo over herdr-core, and through it to vm-x; laptop is a
 // Tailscale peer it can't log into (no next); vm-demo's document also mirrors mini's space (machine set: not its own).
 const graph = {
   core: { id: "c-mini", name: "mini" }, host: "mini",
@@ -59,6 +59,24 @@ test("a machine whose document lists no spaces still lists the spaces the servic
   expect(plain.map((s) => s.name)).toEqual(["shop"]);
   // the same space known and in the map: listed once, with the map's own entry
   expect(reachable(map, [{ id: "sp8c0069b90399cae8fb2944eccc07150a", name: "Plu home", folder: "/base/gamma", machine: "vm-b" }]).length).toBe(1);
+});
+
+test("Everything is offered on # even from a machine with many own spaces and a separate Home", () => {
+  const graph = {
+    core: { id: "vm", name: "vm" },
+    spaces: [{ id: "home", name: "Home" }, ...Array.from({ length: 12 }, (_, n) => ({ id: `sp${n}`, name: `Space ${n}` }))],
+    links: [{ how: "herdr-core", to: "mini", next: {
+      core: { id: "mini", name: "mini" }, everything: "home",
+      spaces: [{ id: "home", name: "Home" }], assistants: [{ space: "home" }], links: [],
+    } }],
+  };
+  const list = reachable(graph);
+  const root = { id: "home", name: "Everything", route: "mini", machine: "mini", target: "mini/home", assistant: true };
+  expect(match(list, "", 8)[0]).toEqual(root);
+  expect(match(list, "every")).toEqual([root]);
+  expect(list.find((s) => s.target === "home")?.name).toBe("Home");
+  delete graph.links[0].next.everything; // the service knows it even when the cached probe did not name it yet
+  expect(reachable(graph, [{ ...root, everything: true }])[0]).toEqual(root);
 });
 
 test("what is typed after #, and the spaces that match it", () => {
@@ -121,10 +139,15 @@ test("a message with both kinds splits into spaces and tasks; the window's plain
   expect(hasMention("[@x](space:y) [#y](task:z)")).toBe(false);
   expect(split(text)).toEqual([
     { text: "tell " }, { mention: { name: "shop", target: "vm-demo/sp-shop", id: "sp-shop", route: "vm-demo" } },
-    { text: " about " }, { task: { ref: "SHOP-2", target: "vm-demo/SHOP-2?folder=~/dev/shop", route: "vm-demo", folder: "~/dev/shop" } }, { text: "." },
+    { text: " about " }, { task: { ref: "SHOP-2", target: "vm-demo/SHOP-2?folder=~/dev/shop", route: "vm-demo", folder: "~/dev/shop", name: "SHOP-2" } }, { text: "." },
   ]);
   expect(plain(text, new Set(["sp-shop"]), null, (t) => (t.ref === "SHOP-2" ? "Fix the checkout total rounding" : null))).toBe(
-    "tell `#shop · vm-demo` about `@SHOP-2 · Fix the checkout total roun… · vm-demo`.");
+    "tell `#shop · vm-demo` about `@Fix the checkout total roun… · vm-demo`.");
+  // SHEP-322: a picked task's words are its title; its key rides in the target only
+  const titled = taskToken({ ref: "SHOP-2", title: "Fix [the] login", route: "vm-demo", folder: "~/dev/shop" });
+  expect(titled).toBe("[@Fix the login](task:vm-demo/SHOP-2?folder=~/dev/shop)");
+  expect(split(titled)[0].task).toMatchObject({ ref: "SHOP-2", name: "Fix the login" });
+  expect(plain(titled, null, null, () => null)).toBe("`@Fix the login · vm-demo`");
 });
 
 test("the list puts tasks waiting on you and at work first, Done last; IDs before titles", () => {

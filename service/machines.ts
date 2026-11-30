@@ -4,18 +4,20 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Hub } from "./hub.ts";
-import { HOME, settingsFile } from "./paths.ts";
+import { settingsFile } from "./paths.ts";
 import { exec } from "./model.ts";
 import * as MC from "../core/machines.js";
 
 const { holdOf, nextRead, healthMeters } = MC as any;
-const SCRIPT = [join(process.env.HERDR_APP_HOME || join(HOME, ".config", "herdr-app"), "mods", "tasks", "bin", "herdr_task", "machine.py"),
-  join(HOME, ".local", "share", "shepherdr", "mods", "tasks", "bin", "herdr_task", "machine.py")].find(existsSync);
+// Run this version's probe on every machine, including machines with an older install.
+export const MACHINE_PROBE = join(import.meta.dir, "..", "mods", "tasks", "bin", "shepherdr_task", "machine.py");
 
 export class Machines {
   stats = new Map<string | null, any>();
   private busy = false;
   onChange: () => void = () => {};
+  /** is a page open (service/live.ts anyone) */
+  watched: () => boolean = () => true;
 
   /** SHEP-128: the ElevenLabs plan's read (core/voice.js readUsage), null when voice isn't set up; main.ts gives it. */
   voiceUsage: () => Promise<any | null> = async () => null;
@@ -28,7 +30,8 @@ export class Machines {
 
   start() {
     void this.poll();
-    setInterval(() => void this.poll(), 30_000);
+    // health and limits only pages show: read while one is open, and at once when one opens (#1325)
+    setInterval(() => { if (this.watched()) void this.poll(); }, 30_000);
   }
 
   /** Reads every machine's plan limits again now (the limits list's refresh): those older than a minute. */
@@ -52,14 +55,21 @@ export class Machines {
     }
   }
 
-  private async poll() {
+  /** Each machine's start limits read again from the settings file (#1547: a change on the web shows at once). */
+  rehold() {
+    let cfg: any = null;
+    try { cfg = JSON.parse(readFileSync(settingsFile(), "utf8")); } catch {}
+    for (const [m, s] of this.stats) s.hold = holdOf(cfg, m);
+  }
+
+  async poll() {
     const voice = this.readVoice();
-    if (this.busy || !SCRIPT) { if (await voice) this.onChange(); return; }
+    if (this.busy || !existsSync(MACHINE_PROBE)) { if (await voice) this.onChange(); return; }
     this.busy = true;
     try {
       let cfg: any = null;
       try { cfg = JSON.parse(readFileSync(settingsFile(), "utf8")); } catch {}
-      const script = readFileSync(SCRIPT, "utf8"), now = Date.now();
+      const script = readFileSync(MACHINE_PROBE, "utf8"), now = Date.now();
       await Promise.all([null, ...this.list()].map(async (m) => {
         const was = this.stats.get(m) ?? {};
         const limits = now - (was.limitsAt ?? 0) > 10 * 60_000;
@@ -70,6 +80,8 @@ export class Machines {
         if (line) {
           const d = JSON.parse(line);
           out.health = d.health;
+          // SHEP-565: memory per task, the kept ones and the last stops (shepherdr-task's leftover pass)
+          if (d.tasks) out.tasks = d.tasks; else delete out.tasks;
           delete out.error;
           if (d.limits) { out.limits = Object.fromEntries(Object.entries(d.limits).map(([k, v]) => [k, nextRead(was.limits?.[k], v)])); out.limitsAt = Date.now(); }
         } else {
@@ -85,18 +97,14 @@ export class Machines {
     }
   }
 
-  /** The window's own reads (its shared "machines.stats"): the agents installed on each machine, which only it knows. */
-  windowStats: () => Record<string, any> | null = () => null;
-
   /** 2.1's health and limits for a machine (null: here), and `stats`: the reads as the window keeps them, which the web's
    *  machine header and popup read with core/machines.js, as the window's do. */
   of(m: string | null) {
     const got = this.stats.get(m);
     if (!got) return {};
     const s = m === null && this.voice ? { ...got, limits: { ...(got.limits ?? {}), elevenlabs: this.voice } } : got;
-    const agents = this.windowStats()?.[m ?? ""]?.agents;
     const stats = { at: s.at, ...(s.error ? { error: s.error } : {}), ...(s.limitsAt ? { limitsAt: s.limitsAt } : {}), hold: s.hold,
-      ...(s.health ? { health: s.health } : {}), ...(s.limits ? { limits: s.limits } : {}), ...(Array.isArray(agents) ? { agents } : {}) };
+      ...(s.health ? { health: s.health } : {}), ...(s.limits ? { limits: s.limits } : {}) };
     if (!s.health) return { stats };
     const health = { engine: "core", herdr: true, working: 0, held: 0, at: new Date(s.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
       meters: healthMeters(s).map((x: any) => ({ name: x.name, pct: x.pct, detail: x.detail, level: x.level })) };

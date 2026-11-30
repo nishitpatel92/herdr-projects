@@ -1,21 +1,13 @@
 // The view model every source (live herdr, demo) fills and the screen draws.
 // Plain JSON both ways: the server sends a Snapshot and chat contents; the client sends Actions.
 import type { BrowserNote } from './browser.ts'
+import type { ChatPatch, SnapPatch } from './patch.ts'
 
 /** Status marks: red needs you, green ready, green turning ring merging, amber working, grey ring idle or to do, grey
  * clock queued, grey check done, dashed ring unreachable. */
 export type Status = 'need' | 'ready' | 'merging' | 'work' | 'idle' | 'queued' | 'scheduled' | 'todo' | 'done' | 'off'
 /** A chat's final segment is its role; the task ID may itself contain a machine qualifier. */
 export function taskChatId(chat: string) { const at = chat.lastIndexOf('/'); return at < 0 ? undefined : chat.slice(0, at) }
-
-/** regular, always the fallback: the coordinator does what the human asks; or Autopilot, a switch on top of it */
-export type Mode = 'regular' | 'autopilot'
-
-/** each mode, its name and what it means in a few words */
-export const MODES: [Mode, string, string][] = [
-  ['regular', 'Regular', 'Does what you ask'],
-  ['autopilot', 'Autopilot', 'Works on its own'],
-]
 
 /** the longest name a space can be given, as Slack's channels */
 export const NAME_MAX = 80
@@ -54,27 +46,16 @@ export function nameProblem(name: string, taken: string[] = []): string | undefi
   return undefined
 }
 
-/** what a tab's agent is doing, as Herdr's status: a spinner, needs you, done (a dot), or nothing */
-export type TabState = 'working' | 'blocked' | 'done' | 'idle'
-/** a space's tab other than its Assistant's (Shepherdr 3's tab bar) */
-export interface PlaceTab {
-  id?: string
-  name: string
-  named?: boolean
-  term: string
-  cli?: string
-  state?: TabState
-  where?: string
-  /** what its pane header calls it: "Claude Code", the program in front ("zsh"), else "Shell" */
-  prog?: string
-  /** the known agent it runs (the window's knownAgents key: "claude", "opencode", …): it can restart and switch */
-  agent?: string
-}
-
-/** A space: a folder on a machine with a name and its own coordinator, as herdr's spaces. Every machine has its home
- *  space (its home folder, ~), always first under it and never removed: its coordinator also keeps an eye on the
- *  machine, and the main machine's on every machine. Spaces are the only places with a chat. */
+/** A space: a folder on a machine with a name and its own coordinator, as herdr's spaces. A machine's home space (its
+ *  home folder, ~) is a space like any other: renamed, grouped, archived or removed (New space at ~ brings it back);
+ *  while it is there its coordinator also keeps an eye on the machine. On the main machine Everything works there and
+ *  stays; with other machines it has a ~ space of its own beside Everything too (3.2.8).
+ *  Spaces are the only places with a chat. */
 export interface Place {
+  /** 3.2: archived: out of the list (the filter shows it again), its schedules stopped, nothing deleted */
+  archived?: boolean
+  /** 3.2: its chat's own agent needs the person (it asks, waits at a prompt, or stopped): counts for the space */
+  needs?: boolean
   id: string
   /** nobody named it: Herdr names it after its folder (its Rename field starts empty, this name its placeholder) */
   unnamed?: boolean
@@ -82,14 +63,6 @@ export interface Place {
   emoji?: string
   /** Shepherdr 3: the space is a git worktree of another (Remove worktree) */
   worktree?: boolean
-  /** Shepherdr 3: the space's other tabs (a terminal or an agent each), by name, with the key their terminal opens by;
-   *  as 3.0's tab bar: Herdr's tab id, whether a name was given, the agent CLI in it, its status and its folder */
-  tabs?: PlaceTab[]
-  /** Shepherdr 3: its Assistant's own tab, first in the tab bar (live: its agent runs) */
-  assistantTab?: { id?: string; name: string; named: boolean; state: TabState; live: boolean; cli?: string; agent?: string }
-  /** Shepherdr 3: its Autopilot as the Assistant's header shows it (this computer's spaces): on, its next wake, queued
-   *  (pending) or waking (inflight), its events, and blank: its heartbeat still unwritten */
-  pilot?: { on: boolean; next_run: number | null; pending: boolean; inflight: boolean; events: string[]; blank: boolean }
   /** its name, Slack-channel style ("my-project"), unique on its machine: the slug its links and commands use */
   name: string
   /** the machine it is on (its key: herdr's label for it) */
@@ -100,9 +73,11 @@ export interface Place {
    *  machine's home space, where there are more machines) */
   level: 0 | 1 | 2
   status: Status
-  mode: Mode
   /** chat key of this space's coordinator */
   chat: string
+  /** what its chat's agent runs on (its Assistant's own, else what its first message starts it on), known before its
+   *  chat arrives (SHEP-298) */
+  agent?: ChatAgent
   /** its machine can't be reached: when it went quiet, as shown ("14:02") */
   unreachableSince?: string
   /** its machine hasn't been reached yet since Shepherdr started (an update): what it showed last, while it connects */
@@ -117,13 +92,16 @@ export interface Place {
   repo?: string
   /** its chat's header under its name, as 3.0's pane header: "Assistant · Claude Code", and the folder it works in */
   header?: string
+  /** its folder as it shows: its own machine's home as ~ ("~/dev/shop") */
   where?: string
+  /** its folder, the whole path on its machine (SHEP-302) */
+  folder?: string
   /** the folder its Assistant works in now, as the window's pane header shows it (`where` until it has one) */
   cwd?: string
   /** where its artifacts are kept (its repo's main folder, else its own) and that folder's name, as the window's
    *  Artifacts header ("~" at home) */
   store?: { folder: string; name: string; key?: string }
-  /** when something in its tabs last changed state (ms; Herdr's tab changed_at): Jump lists spaces newest first */
+  /** when its Assistant last changed state (ms) */
   changedAt?: number
   /** its repo's name and branch (null: detached), as the window's row */
   gitName?: string
@@ -158,6 +136,9 @@ export interface Machine {
   status: 'idle' | 'off'
   unreachableSince?: string
   connecting?: boolean
+  /** why it can't be reached when that isn't just the network, in plain words with what to do (SHEP-310: its link
+   *  holds another herdr-core's id) */
+  linkWhy?: string
   /** how it is doing, sampled every 30 seconds */
   health?: MachineHealth
   /** what is left of the plans its CLIs are signed in to: each machine has its own sign-ins */
@@ -196,7 +177,7 @@ export interface LimitWindow {
 }
 
 /** ok: read. no-plan: an API key or the like, with no plan to run out of. unknown: never a guess; why says what happened */
-export type CliLimits = { state: 'ok'; windows: LimitWindow[]; plan?: string } | { state: 'signed-out' | 'no-plan' } | { state: 'unknown'; why: string }
+export type CliLimits = { state: 'ok'; windows: LimitWindow[]; plan?: string } | { state: 'signed-out' | 'no-plan' } | { state: 'unknown' | 'no-access'; why: string }
 
 /** at: when this was read (ms). failed: a later read didn't work, so what is here is that old */
 export type CliLimitsRead = CliLimits & { at: number; failed?: string }
@@ -275,10 +256,25 @@ export interface Report {
  * starting and not yet at work on its brief; done: merged */
 export type TaskStatus = 'need' | 'ready' | 'merging' | 'work' | 'queued' | 'scheduled' | 'todo' | 'done'
 
+/** the Tasks panel's Status groups, in its order (who has to act first; Done last): the web app's groups and the glance
+ *  feed's (service/glance.ts) both come from here, so phone, watch and app list them alike */
+export const GROUPS: [TaskStatus, string][] = [
+  ['need', 'Needs you'],
+  ['ready', 'Ready'],
+  ['merging', 'Merging'],
+  ['work', 'Working'],
+  ['queued', 'Queued'],
+  ['scheduled', 'Scheduled'],
+  ['todo', 'To do'],
+  ['done', 'Done'],
+]
+
 /** A task's one agent: tapping the task opens its chat. */
 export interface TaskAgent {
   /** chat key */
   chat: string
+  /** What the worker runs on, available before its chat is opened. */
+  settings?: ChatAgent
   role: string
   cli: string
   /** Task status, or off when core cannot confirm the agent's machine; workflow remains separate. */
@@ -290,10 +286,39 @@ export interface TaskAgent {
 }
 
 export interface Task {
+  /** 3.2, facts the status is worked out from (web/shared/view.ts), never guessed from a screen: */
+  /** the agent stopped: by the person (Stop), by an error or a crash, or at its plan's limit; why, in its own words */
+  stopped?: { by: 'you' | 'error' | 'limit'; why?: string }
+  /** what kind of block the agent reports (OSC 7501): none when it gives no kind */
+  blocked?: 'permission' | 'question' | 'auth' | 'prompt'
+  /** it waits for a Mac's one desktop, which another agent is using */
+  waitsDesktop?: boolean
+  /** Questions the person can answer while the agent keeps working. */
+  queuedQuestions?: number
+  /** done: its work was merged into the base branch */
+  merged?: boolean
+  /** done: a schedule's run that had nothing to do, or that only had something to say (posted in its space's chat) */
+  quiet?: 'nothing' | 'told'
+  /** done: a few words after "Done and merged" ("1 link fixed") */
+  doneNote?: string
+  /** the schedule whose run it is */
+  schedule?: string
+  /** since when it has needed the person (ms) */
+  needsAt?: number
+  /** done: when it was handed in for review (its card's place in a chat, now one quiet line) */
+  needsAtWas?: number
+  /** the last merge failed: why, in one line */
+  mergeFailed?: string
+  /** it is in a git repository, on its own branch or worktree ("branch"), or changed the folder itself ("folder") */
+  repo?: 'branch' | 'folder'
+  /** the task it waits for, by title */
+  afterTitle?: string
+  /** how many more tasks it waits for besides afterTitle's */
+  afterMore?: number
   /** short name, as people say it: GTM-15 */
   id: string
   name: string
-  /** the folder whose tasks it is (herdr-task's --folder), on its machine: an @-mention names it (core/mentions.js) */
+  /** the folder whose tasks it is (shepherdr-task's --folder), on its machine: an @-mention names it (core/mentions.js) */
   taskFolder?: string
   status: TaskStatus
   /** project place id */
@@ -303,7 +328,7 @@ export interface Task {
   /** Working: the minutes left under its row's dot, in the window's words ("6m", "<1m", "2h"), once its agent gave them;
    *  Scheduled: the time until it starts ("6h", "2d") */
   left?: string
-  /** Scheduled (SHEP-38, herdr-task --at/--in): when it starts by itself (ms) */
+  /** Scheduled (SHEP-38, shepherdr-task --at/--in): when it starts by itself (ms) */
   startsAt?: number
   /** Ready, its accept under way from the window's Accept card: its row and header say "Accepting…" */
   accepting?: boolean
@@ -312,7 +337,7 @@ export interface Task {
   age: string
   /** when its first agent started (ms): a task that ran never says it hasn't started */
   started?: number
-  /** what its agent said when it was ready (herdr-task ready --summary, --details) */
+  /** what its agent said when it was ready (shepherdr-task ready --summary, --details) */
   summary?: string
   details?: string
   /** when a Done task finished (ms): the Done group shows newest first */
@@ -326,10 +351,16 @@ export interface Task {
   plan?: string[]
   /** none until the task's agent starts */
   agent?: TaskAgent
+  /** Its saved launch choices, including any overrides on the task. */
+  plannedAgent?: AgentPick
   /** the ids of the artifacts its agent and its helpers made or updated (SHEP-60): its proof first, then newest first */
   artifacts?: string[]
-  /** its proof artifact's id (herdr-task ready --proof) */
+  /** its proof artifact's id (shepherdr-task ready --proof) */
   proof?: string
+  /** its last recorded review round: passed (or the agent's own round on its final commit), or changes asked; none: no
+   *  round (Review off) */
+  review?: 'passed' | 'changes'
+  reviewerNotice?: string
   /** its worker's own helper agents (SHEP-54: a reviewer it started), newest last */
   subagents?: { chat: string; title: string; status: 'working' | 'needs' | 'done'; at: number; ended?: number }[]
   desc?: string
@@ -341,8 +372,11 @@ export interface Task {
   created: string
   /** its agent's job, while it works or pauses; none once it is done */
   report?: Report
-  /** its pull request on GitHub, once one is open */
-  pr?: { number: number; url: string }
+  /** its pull request on GitHub, once one is open; its checks in one word (SHEP-348: the mark on its row), closed on
+   *  GitHub without merging */
+  pr?: { number: number; url: string; checks?: 'running' | 'failed' | 'passed'; closed?: boolean }
+  /** SHEP-348: it works in its own git worktree (a folder of its own), not in its list's folder */
+  worktree?: boolean
   /** queued: the tasks it still waits for ("SHE-12", "vm-str:SHE-12" on another machine) */
   after?: string[]
   /** how it ended, for a task queued after it: done (merged, or closed with nothing to merge), stopped, failed */
@@ -355,10 +389,28 @@ export interface Task {
   browser?: { ready: boolean; hint?: string }
   /** what its row says it is in (3.0's Tasks): the space working in its list's folder, else the list's name */
   listName?: string
+  /** SHEP-325: where it works, on its machine (`on`): its list's name (the repo's or folder's, ~ for the home folder),
+   *  its folder (`short`: as it shows, its machine's home as ~), and whether that folder is a git repo */
+  work?: { name: string; folder: string; short?: string; repo: boolean }
+  /** SHEP-325: the space whose Assistant asked for it (still there); its news and cards go to that chat */
+  asked?: string
+  /** SHEP-325: the other spaces whose Tasks hold it besides `place`: those working in its folder on its machine */
+  also?: string[]
 }
 
 /** An automation as a project's Tasks lists it: its name, when it runs, the task it adds */
 export interface Automation {
+  /** 3.2: its id within its space's list, and the space it runs in */
+  id?: string
+  place?: string
+  /** when it last ran, and how that run ended, in a few words ("today 9:00 · nothing to do") */
+  last?: string
+  /** when it runs next, in a few words ("in 12 min") */
+  nextWords?: string
+  /** it runs once and then leaves the list */
+  once?: boolean
+  /** the agent its tasks run on, when not the space's own */
+  agent?: AgentPick
   name: string
   /** its trigger in words: "Monday to Friday at 9:00 (Stockholm)", "When a task is merged" */
   when: string
@@ -375,9 +427,10 @@ export interface Automation {
   next: string[]
   /** its latest runs, newest first: when (ms), and the task it added or why it couldn't */
   runs?: { at: number; task?: string; error?: string }[]
-  /** why it didn't run as planned (its last error's message), and which way: it didn't run, or didn't start its task */
+  /** why it didn't run as planned (its last error's message), and which way: it didn't run, didn't start its task, or
+   *  the folder it watches on another machine (--from) hasn't answered for a while ("Can't reach vm-b since 23:03") */
   error?: string
-  failed?: 'fire' | 'start'
+  failed?: 'fire' | 'start' | 'from'
   /** when it runs next (ms): none while paused or failed */
   nextAt?: number
   /** the task it added last (its id): a tap on its row opens it */
@@ -393,6 +446,8 @@ export interface Automation {
 /** A question card: built-in choice cards, a CLI's own menus, plans. */
 export interface Choice {
   label: string
+  /** its words on a notification's or a watch's button, when label is too long for one ("Trust and start") */
+  short?: string
   description?: string
   /** the agent marked it (Recommended) */
   recommended?: boolean
@@ -400,7 +455,19 @@ export interface Choice {
   preview?: string
 }
 
+/** An agent needs signing in: the person runs `how` in its own terminal (Shepherdr never signs in for them). */
+export interface SignIn {
+  cli: string
+  connector?: string
+  how: string
+  terminal?: string
+}
+
 export interface Question {
+  /** Answer from its card while the rest of the chat carries on. */
+  queued?: boolean
+  /** 3.2: a permission request: the command (or what it wants to do) in the agent's own words; choice 0 allows once */
+  command?: string
   id: string
   title: string
   kind: 'Form' | 'Question' | 'Plan'
@@ -411,9 +478,15 @@ export interface Question {
   plan?: string
   /** CLI prompt context, read from its visible screen. */
   screen?: string
+  login?: SignIn
   terminal?: boolean
-  /** A CLI's own menu: a tap presses that choice at once. */
+  /** The helper's terminal when its menu is shown in another agent's chat. */
+  terminalChat?: string
+  /** A CLI's own menu, answered in the terminal. */
   press?: boolean
+  /** #1441: a CLI's folder-trust screen, as its own card: choice 0 trusts the folder and starts, 1 says no. cli: who
+   *  asks; folder: the folder it names; waits and allows: its two plain lines */
+  trust?: { cli: string; folder?: string; waits: string; allows: string }
   /** a task worker's ask in its Assistant's chat (3.0's): headed by its task, "Open chat" goes to its own chat */
   by?: { ref: string; title?: string; chat: string }
   /** A terminal checkbox prompt can be declined without enabling any of its choices. */
@@ -436,7 +509,7 @@ export interface Question {
   /** answered without a pick: the words it was answered with (an Other answer, or the message that answered it) */
   said?: string
   /** answered without a pick, and not on the card: by a message in the chat, or in the CLI's own terminal */
-  via?: 'chat' | 'terminal'
+  via?: 'chat' | 'terminal' | 'voice'
   /** who asks, when it is not the agent's own message ("Claude Code asks") */
   asks?: string
   /** answered on its other copy (a task's question and its copy in its space's chat): where, and a link to that chat */
@@ -461,6 +534,10 @@ export interface MergeEvidence {
 
 /** an artifact: what an agent shows beyond words, kept in its place and updated as new versions */
 export interface Artifact {
+  /** 3.2: made as a task's proof: it stays on its task's card and thread until kept (not in Artifacts) */
+  proof?: boolean
+  /** 3.2: pinned to the top of Artifacts */
+  pinned?: boolean
   id: string
   title: string
   /** Shepherdr 3.1: recipe (recipe.json, drawn here as HTML) or gpui (a custom panel only the Herdr window runs: the
@@ -542,8 +619,15 @@ export interface Reaction {
 export interface Message {
   id: string
   who: 'you' | 'agent'
-  /** the agent's suggested next message (its reply's last line): greyed out in the box until something is typed (SHEP-186) */
+  /** a `!` command you ran in the agent's own shell (its text is the command, with its `!`): running until what it
+   *  printed comes back, then done or failed; out: what it printed (its end, when long) */
+  command?: { state: 'running' | 'done' | 'failed'; out?: string }
+  /** This answer was given through the voice call. */
+  byVoice?: boolean
+  /** the agent's first suggested reply (an older page's single suggestion; suggests holds them all) */
   suggest?: string
+  /** the agent's suggested replies (its reply's last lines, best first, at most 5): bubbles above the box (SHEP-186) */
+  suggests?: string[]
   /** a live row: when it last changed; at keeps its place in the chat */
   updated?: number
   /** plain text (yours) or markdown (the agent's) */
@@ -553,6 +637,8 @@ export interface Message {
   /** answered on the question's copy in a space's chat: a link there */
   elsewhere?: Question['elsewhere']
   artifact?: ArtifactPost
+  /** a call to an MCP tool that has a view (MCP Apps): the view, drawn in the chat (the mcp-apps plugin) */
+  app?: { id: string; server: string; tool: string; machine?: string }
   question?: Question
   reactions?: Reaction[]
   /** really held: the agent shows a menu or permission prompt, is still starting, or is out of reach (a busy one takes
@@ -582,11 +668,22 @@ export interface Message {
    *  from: who sent it ("Reviewer", "Assistant on m3"), only on a message from another agent, drawn as a message;
    *  to: whom, on a message this chat's own agent sent another (from is then itself: "Assistant" → "SHEP-4") */
   brief?: { label: string; bare?: boolean; from?: string; to?: string }
+  /** a message between agents (SHEP-368), as one quiet row that opens to its words (text): to whom this chat's agent
+   *  sent it (dir "to": "Message to #root on vm-demo", "Message to Fix login") or who sent it here (dir "from").
+   *  how: what sent it (hc, assistant, reply, fix); state: whether it got there, once its sender's command said
+   *  (delivered; waiting: held for later, as the person is writing to it or its agent stopped; failed: not delivered,
+   *  why in words); files: the names of the files it came with */
+  relay?: Relay
+  /** a task's brief, the first message of its chat (SHEP-330): what its agent was given, from the moment the task exists */
+  taskBrief?: TaskBrief
   /** 3.0's task news line in an Assistant's chat (core/chat-view.js newsWords): its mark, what happened, the rest;
    *  live: still needs you (red); accept: the newest ready line of a task still Ready */
-  news?: { task: string; ref: string; mark: 'started' | 'needs' | 'ready' | 'done' | 'other'; what: string; text: string; live?: boolean; accept?: boolean }
+  news?: { task: string; ref: string; event?: string; mark: 'started' | 'needs' | 'ready' | 'done' | 'other'; what: string; text: string; live?: boolean; accept?: boolean }
   /** the agent's own question as the log has it (3.0's "Asked you" box): open, answered, or closed without one */
   asked?: 'open' | 'answered' | 'dismissed'
+  /** a short recap of what happened while you were away (the CLI's own, or its answer to the Recap ask), or a
+   *  heads-up note its CLI wrote: a quiet block of its own, never a bubble */
+  recap?: 'recap' | 'heads'
   /** an error the CLI wrote: red words, no bubble */
   error?: boolean
   /** images sent with it that the chat can't show, as 3.0's paperclip line ("1 image") */
@@ -596,11 +693,19 @@ export interface Message {
   /** 3.0's quiet line for an ask or start screen that closed: what it asked and how it went ("Run: npm test · Allowed
    *  in the chat") */
   ended?: string
-  /** an Autopilot wake's quiet line ("Autopilot woke · on schedule · checked, nothing new": core/chat-log.js pilotLine) */
-  pilot?: string
   /** the tasks your message mentions (#HAT-1), as 3.0's chips under it: a press opens the task */
   mentions?: { task: string; ref: string; title: string }[]
   at?: number
+}
+
+/** a message between agents, drawn as one quiet row (Message.relay) */
+export interface Relay {
+  dir: 'to' | 'from'
+  name: string
+  how?: 'hc' | 'assistant' | 'reply' | 'fix'
+  state?: 'delivered' | 'waiting' | 'failed'
+  why?: string
+  files?: string[]
 }
 
 /** a secret an agent asked for by name: the human types or pastes it in a masked box, for one of the levels offered;
@@ -740,17 +845,17 @@ export interface ReplyQuote {
   text: string
   file?: boolean
   artifact?: boolean
+  /** a reply to a task (its row's Reply in chat, or a slide on it): the task's id; text is its title */
+  task?: string
 }
 
 /** One small update card Shepherdr posts in a project's coordinator chat. */
 export interface UpdateCard {
   id: string
-  /** the task it is about; none on a mode card */
+  /** the task it is about */
   task?: string
   /** the task's state when last updated */
   status?: TaskStatus
-  /** a mode card: the place's coordinator went on this mode (text: "on · works on its own"); an older one may say Manual */
-  mode?: Mode
   /** a few words on one line ("Started"), or a task's state and its summary ("Ready: Dark mode works"); a task has one
       such row in a chat, updated where it stands */
   text: string
@@ -793,6 +898,10 @@ export interface Need {
   at: number
   question?: Question
   secret?: SecretAsk
+  /** An inferred task wait the space's Assistant handles first. It stays visible in the app. */
+  assistantFirst?: true
+  /** A step the person needs to take in the agent's browser or desktop. */
+  hands?: true
   /** no card: what the agent last said, or why it waits, answered with a reply */
   text?: string
   /** no card: the message that text is, for the reply to quote */
@@ -806,33 +915,36 @@ export const machineName = (machines: Machine[] | undefined, machine?: string) =
 export const doneNewestFirst = <T extends Pick<Task, 'status' | 'doneAt'>>(ts: T[]): T[] =>
   [...ts.filter((t) => t.status !== 'done'), ...ts.filter((t) => t.status === 'done').sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0))]
 
-/** a mode's name: "Autopilot" */
-/** the row of a space's Autopilot settings that says why it can't run there */
-export const PILOT_BLOCKED = "Can't run"
-
 /** a typed /model: the words after it ('' for none); anything else: nothing. A CLI saves its own /model as the device's
  *  default for every later agent, so it never reaches one: it opens Restart, which changes this agent only */
 export const modelCommand = (text: string) => /^\/model(?:\s+([^]*))?$/i.exec(text.trim())?.[1]?.trim() ?? (/^\/model$/i.test(text.trim()) ? '' : undefined)
-
-export const modeName = (mode: Mode) => MODES.find(([m]) => m === mode)?.[1] ?? mode
-
-/** a mode card, Autopilot switched on or off: "Autopilot on · works on its own", "Autopilot off · does what you ask" */
-export function modeCard(id: string, mode: Mode): UpdateCard {
-  const what = MODES.find(([m]) => m === mode)?.[2] ?? ''
-  return { id, mode: 'autopilot', text: `${mode === 'autopilot' ? 'on' : 'off'} · ${what.toLowerCase()}` }
-}
 
 /** an update card as a message in the chat: its words are what a reaction or a reply quotes */
 export const cardMessage = (card: UpdateCard, at?: number): Message => ({
   id: card.id,
   who: 'agent',
   at,
-  text: `${card.task ?? (card.mode ? modeName(card.mode) : (card.health?.machine ?? card.red ?? ''))} ${card.text}`,
+  text: `${card.task ?? card.health?.machine ?? card.red ?? ''} ${card.text}`,
   card,
 })
 
+/** The brief a task's agent was given, drawn as the first message of its chat (core/chat-view.js taskBrief) */
+export interface TaskBrief {
+  title: string
+  /** the prompt as the space's Assistant wrote it */
+  text: string
+  /** its Settings block's lines ("Review: off"), folded away */
+  settings?: string[]
+  /** who wrote it: "Assistant" */
+  from: string
+  /** waiting: no agent yet; sent: its agent started and hasn't taken it in yet; read: its agent took it in */
+  state: 'waiting' | 'sent' | 'read'
+}
+
 export interface Chat {
   key: string
+  /** A change to a running chat's settings, while the agent applies it. */
+  settingsUpdate?: string
   /** the agent's and yours, and Shepherdr's update cards among them */
   messages: Message[]
   /** herdr says the agent works: the CLI takes what you send at its next step */
@@ -856,6 +968,12 @@ export interface Chat {
   blocked?: string
   /** a note at the conversation's end (a lost session being started again) */
   note?: string
+  /** its turn is over but work of its own still runs in the background ("1 background command running"): a quiet
+   *  line under its last message, no dots and no Stop */
+  bgNote?: string
+  /** a space's Assistant that hasn't started (SHEP-263): nothing said yet, and `agent` is what its first message
+   *  starts it on (its model menu changes that choice, nothing runs yet) */
+  fresh?: boolean
   /** 3.0's notice instead of the conversation: opening it, not a chat agent, its log not found, its agent ended */
   notice?: 'opening' | 'unsupported' | 'none' | 'ended' | 'gone'
   /** the turn that runs now: how far it got and its step on now, drawn as one quiet line at the end of the chat */
@@ -866,10 +984,16 @@ export interface Chat {
   /** what this CLI lets the + menu change; only what it supports is listed */
   controls?: ChatControls
   /** Recorded launch values, never inferred from Settings. Missing values are CLI defaults, not observed telemetry. */
-  agent?: { kind: string; model?: string; modelLabel?: string; effort?: string; speed?: string; runtime?: AgentRuntime; planned?: PlannedAgent; /** the window's model button: "Opus 5.5 · High" */ words?: string }
+  agent?: ChatAgent
   /** Settings for its role now say something else than what its agent runs on: a calm hint offers a restart */
   restart?: RestartHint
 }
+
+/** What a chat's agent runs on (SHEP-298: its terminal's arguments and log, never Settings), or, with planned, what its
+ *  first message starts it on */
+export interface ChatAgent { kind: string; model?: string; modelLabel?: string; effort?: string; speed?: string; perm?: string; runtime?: AgentRuntime; planned?: PlannedAgent; /** the window's model button: "Opus 5.5 · High" */ words?: string
+    /** #1222: the extra flags it was started with, one word each ("--advisor=opus") */ flags?: string[]
+    /** a newer version of its CLI it can update to (Update <agent>: service/agent-update.ts) */ update?: string }
 
 /** no agent yet: what Settings will start it on, said as that and never as what runs (docs/runtime-state.md) */
 export interface PlannedAgent {
@@ -893,7 +1017,7 @@ export interface RestartCli {
   efforts?: string[]
   defaultModel?: string
   defaultEffort?: string
-  /** the speeds it can start on: normal, fast */
+  /** the speeds it can start on: normal, fast, ultrafast (Codex, SHEP-258) */
   speeds?: string[]
   /** its permission modes (Settings › Agents), and the one a new agent gets unless picked */
   perms?: { id: string; label: string }[]
@@ -951,6 +1075,8 @@ export interface SettingRow {
   trigger?: TriggerRow
   /** a whole file's words (a coordinator's HEARTBEAT.md), in a box as wide as the page */
   doc?: boolean
+  /** a command (Tasks › Before the agent starts, When a task is accepted): its box in monospace */
+  mono?: boolean
   /** Complete generated launch settings, plain text after the editable Heartbeat. */
   instructions?: string
   /** read-only row (plugins, machines) */
@@ -1013,11 +1139,12 @@ export interface RoleAgent {
   unset?: boolean
   other?: boolean
 }
-export interface AgentPick { agent: string; model?: string | null; effort?: string | null; fast?: boolean; perm?: string | null }
+/** fast: true (Fast), false (standard) or 'ultrafast' (Codex's Ultrafast tier) */
+export interface AgentPick { agent: string; model?: string | null; effort?: string | null; fast?: boolean | 'ultrafast'; perm?: string | null }
 
 /** Settings › Agents' model menu, as the window's (mods/chat-models, settings mode; core/agents.js menuFor) */
 export interface ModelMenus {
-  menus: Record<string, { name: string; models: { id: string; name: string; efforts: string[]; defaultEffort?: string | null; fast?: boolean }[]; perms: { id: string; label: string }[] }>
+  menus: Record<string, { name: string; models: { id: string; name: string; efforts: string[]; defaultEffort?: string | null; fast?: boolean; ultrafast?: boolean }[]; perms: { id: string; label: string }[] }>
   permDefault: Record<string, string>
 }
 
@@ -1190,6 +1317,15 @@ export interface PullRequest {
 export type WorktreeAsk = { task: string } & ({ what: 'dir'; path?: string } | { what: 'marks' } | { what: 'files' } | { what: 'file'; path: string } | { what: 'diff' } | { what: 'patch'; path: string } | { what: 'pr' })
 
 export interface Snapshot {
+  /** 3.2: each chat's and task's screen where its agent has one open or needs the person's hands, by "chat:<space>",
+   *  "task:<id>" or "machine:<key>" (none: idle, and yours to use) */
+  screens?: Record<string, ScreenInfo>
+  /** 3.2: what Settings shows, for everything and for each space that set its own */
+  config?: Config
+  /** 3.2: the root space's id: one agent in a home folder on the serving machine */
+  everything?: string
+  /** 3.2: warnings for the line above Everything's message box: a plan over 75%, a machine running low or out of reach */
+  warnings?: { id: string; kind: 'usage' | 'machine'; text: string }[]
   terminalTransport?: 'core'
   name: string
   /** Main machine's stable key; its human-facing name is in machines. */
@@ -1207,12 +1343,7 @@ export interface Snapshot {
   /** everything waiting on the human, oldest first, each once: what the Needs you view lists and every count counts */
   needs: Need[]
   settings: SettingSection[]
-  /** Settings › Window's look switches, as the window follows them: the space's tabs, worktree spaces in the sidebar,
-   *  bold unread spaces, red and green counts, the Tasks status filters, the space on task rows, subagents above the box */
-  look?: { tabs: boolean; worktrees: boolean; unread: boolean; red: boolean; green: boolean; filters: boolean; place: boolean; helpers: boolean }
-  /** Shepherdr 3: Herdr's side panels the tab bar offers beside Tasks (shared "workspace.panels": "files", "changes") */
-  panels?: string[]
-  /** the web app's plugins left out (their add-on is off in Settings › Window): a page started with others reloads */
+  /** the web app's plugins left out (switched off in Settings › Plugins): a page started with others reloads */
   off?: string[]
   /** a source like demo marks its data as fictional */
   demo?: boolean
@@ -1223,9 +1354,9 @@ export interface Snapshot {
   /** how far you have read each chat (ms), the same on every device; '*': since when read marks are kept, so anything
    *  older counts as read */
   read?: Record<string, number>
-  /** the agents' own alerts (herdr-task alert), one per agent, as the window's toasts say them (service/push.ts
+  /** the agents' own alerts (shepherdr-task alert), one per agent, as the window's toasts say them (service/push.ts
    *  agentAlerts): "HERD-4 · <title>" over its body, its chat, and whether it reaches the person (its space's Notify) */
-  alerts?: { id: string; at: number; title: string; body: string; chat?: string; place?: string; notify: boolean }[]
+  alerts?: { id: string; at: number; title: string; /** its own words, without who sent it (#1561) */ what?: string; body: string; chat?: string; /** the task it is about (SHEP-255): its row shows it; none: no task's, not in Tasks */ task?: string; place?: string; notify: boolean; ended?: true; machine?: string | null; memory?: true; /** #1545: Restart all (the restart-all action) */ restart?: true }[]
   /** the sidebar's sections, as Slack's, each with its spaces in the human's order: the top ones first (Pinned, id
    *  'pinned', among them), then each machine's, its machine in order (shared/order.ts) */
   sections?: Section[]
@@ -1235,10 +1366,11 @@ export type Action =
   | { type: 'plugin'; plugin: string; method: string; input?: unknown; cid: string }
   /** read every machine's plan limits again, unless they were read a moment ago */
   | { type: 'limits-check' }
+  | { type: 'voice-check' }
   /** cid: the screen's own id for what it sent, which comes back on the message (Message.cid); reply: the id of the
       message it answers; human: said in the app itself, the only kind of message that can take back a merge yes. Scripts
       leave it off */
-  | { type: 'send'; chat: string; text: string; attachments?: string[]; cid?: string; reply?: string; human?: boolean }
+  | { type: 'send'; chat: string; text: string; attachments?: string[]; cid?: string; reply?: string; replyTask?: string; human?: boolean }
   | { type: 'react'; chat: string; message: string; emoji: string }
   /** a secret kept at a level (all, m:<machine>, p:<machine>:<space>), or removed (null); kept on the main machine, so
       it names no chat or place to be passed on by. card: the agent's ask it answers, told once it is kept */
@@ -1258,14 +1390,14 @@ export type Action =
   | { type: 'artifact-delete'; place: string; artifact: string }
   /** Mark up's notes from the shared browser, sent together into the task's chat */
   | { type: 'browser-notes'; cid?: string; chat: string; url: string; title?: string; viewport?: { w: number; h: number }; notes: BrowserNote[] }
-  | { type: 'mode'; place: string; mode: Mode; keepWorkers?: boolean }
-  | { type: 'autopilot-run'; place: string }
   /** a project's automation: pause or go on, run now, remove. Only agents add or change one, through the command. By
       its place, so another machine's goes there */
   | { type: 'automation'; cid?: string; place: string; op: 'pause' | 'resume' | 'run' | 'remove'; name: string }
   | { type: 'model'; chat: string; model: string }
   | { type: 'effort'; chat: string; effort: string }
   | { type: 'keys'; chat: string; keys: string[] }
+  /** ask the chat's agent for a recap (auto: the page's own, when you come back to it; never an error) */
+  | { type: 'recap'; chat: string }
   | { type: 'text'; chat: string; text: string }
   | { type: 'call'; chat: string; on: boolean }
   /** place: the level it is set at, as a place id (all when none); a machine's or project's goes to that machine */
@@ -1278,21 +1410,21 @@ export type Action =
   | { type: 'pause'; chat: string }
   /** its agent goes and the task is To do; its work stays */
   | { type: 'stop'; chat: string }
-  /** Send now on a message in its CLI's own queue (waitsFor 'queue'): Claude Code takes it at once, mid-turn */
-  | { type: 'steer'; chat: string }
   /** Stop on a background shell or watcher over the box (Job.id) */
   | { type: 'stop-job'; chat: string; job: string }
   /** what the restart sheet shows for a coordinator (chat: its place id) or a task's agent (ID/Agent): RestartInfo */
   | { type: 'restart-info'; chat: string }
+  /** Update <agent>: its CLI's own update, then the chat reopens on the same conversation */
+  | { type: 'agent-update'; chat: string }
   /** start a coordinator or a task's agent again on this CLI, model and effort (none: the CLI's own; no kind: all as
       Settings say for its role); save: as its space's Settings for its role too */
-  /** speed: normal or fast, '' for the CLI's own; left out keeps what it was started on. It lasts as long as this chat, and save leaves it out of Settings. */
+  /** speed: normal, fast or ultrafast, '' for the CLI's own; left out keeps what it was started on. It lasts as long as this chat, and save leaves it out of Settings. */
   | { type: 'restart'; chat: string; kind?: string; model?: string; effort?: string; speed?: string; save?: boolean }
   /** mark a task done with nothing merged (shepherdr task close); refused (held) while it holds unmerged work, unless force */
   | { type: 'close'; chat: string; force?: boolean }
-  /** undo done or ready (herdr-task reopen): a voice call's act reopen */
+  /** undo done or ready (shepherdr-task reopen): a voice call's act reopen */
   | { type: 'reopen'; chat: string }
-  /** SHEP-38: start a task that hasn't started by itself later (herdr-task edit --at / --in, the words as typed), take that
+  /** SHEP-38: start a task that hasn't started by itself later (shepherdr-task edit --at / --in, the words as typed), take that
    *  back (off: back to To do) or start a scheduled one now */
   | { type: 'schedule'; chat: string; at?: string; in?: string; off?: boolean; now?: boolean }
   /** delete a task: its agent, herdr space, worktree, branch, chat and record; refused while it holds work, unless force */
@@ -1301,7 +1433,7 @@ export type Action =
       tasks and chat come back if it is added again; refused while one of its tasks is working */
   | { type: 'space-remove'; place: string }
   /** the sidebar's order, dragged by the human: the machines (under 'all'), or one machine's spaces
-      (under its id), or a section's (under its id: 'pinned' for Pinned), or the sections at the top ('sections') or in a
+      (under its id), or a section's (under its id), or the sections at the top ('sections') or in a
       machine ('sections:<machine id>'). Kept by the machine the screen talks to, never sent on to another */
   | { type: 'order'; under: string; ids: string[] }
   /** a space into a section, or back under its machine (to: the machine's id), before another there or last */
@@ -1310,7 +1442,7 @@ export type Action =
       machines); renamed with 'rename'. Kept as the order is */
   | { type: 'section'; op: 'new'; name: string; emoji?: string; machine?: string }
   | { type: 'section'; op: 'delete'; id: string }
-  /** the last section deleted, back in its place (its toast's Undo, as the window's) */
+  /** the last section deleted, back in its place (its toast's Undo) */
   | { type: 'section'; op: 'restore' }
   /** a machine's or space's name as it shows everywhere ('' gives it back its own); kept by the main machine (id,
       not place: never sent on to another), and nothing else changes: its folder, repo, herdr space and task ids stay */
@@ -1331,17 +1463,24 @@ export interface TermScreen {
 export type ServerEvent =
   | { type: 'snapshot'; snapshot: Snapshot }
   | { type: 'chat'; chat: Chat }
+  /** what changed since the snapshot and the chat the page has (web/shared/patch.ts, #1468) */
+  | { type: 'patch'; patch: SnapPatch }
+  | ({ type: 'chatp'; key: string } & ChatPatch)
+  /** a page off screen hears only this: how many things need the person (its title and app icon) */
+  | { type: 'needs'; n: number }
   | ({ type: 'terminal'; chat: string } & TermScreen)
   | { type: 'offline'; since: number }
-  /** the build of the screen the server serves: a screen on another build reloads */
-  | { type: 'build'; id: string }
+  /** the build of the web app the server serves, and its version: a screen on another build updates (SHEP-337) */
+  | { type: 'build'; id: string; version?: string }
   | { type: 'update'; update: UpdateStatus | null }
   /** the answer to a screen's ping: its link still works */
   | { type: 'pong' }
-  /** an agent shows the person an artifact (herdr-artifact open): this screen, the one they used last, opens it */
+  /** an agent shows the person an artifact (shepherdr-artifact open): this screen, the one they used last, opens it */
   | { type: 'show'; artifact: string }
   /** a wake word was heard on this screen's device (SHEP-240): it starts a voice call, or shows the one on */
   | { type: 'voice' }
+  /** a tap on the phone app's alert (POST /api/open, SHEP-246): this screen goes where it points, in place */
+  | { type: 'go'; url: string }
 
 /** how Shepherdr's last update of itself went (update.json in its folder, written by the supervisor) */
 export interface UpdateStatus {
@@ -1356,4 +1495,112 @@ export interface UpdateStatus {
   release?: string
   error?: string
   at: number
+}
+
+/* ---------- 3.2: the picker's lists, read from each agent's own catalog on a machine, never written into Shepherdr ---------- */
+
+/** a model an agent offers: its speeds (service tiers) where it has more than one, its provider where an agent has several */
+export interface CatalogModel {
+  id: string
+  name: string
+  aliases?: string[]
+  group?: string
+  /** 'regular' first; also 'fast', 'ultrafast' */
+  speeds?: string[]
+  efforts?: string[]
+  defaultEffort?: string | null
+}
+
+/** an agent (a harness) herdr-core can run, on one machine */
+export interface CatalogAgent {
+  id: string
+  name: string
+  installed: boolean
+  /** why it can't be picked there, when it is missing */
+  why?: string
+  models: CatalogModel[]
+  /** the effort levels it has (none: no Effort switch) */
+  efforts: string[]
+  /** its permission modes, each with one line saying what it lets the agent do without asking (none: no row) */
+  perms: { id: string; label: string; about: string }[]
+  permDefault?: string
+  defaultModel?: string
+  defaultEffort?: string
+}
+
+export interface Catalog {
+  machine: string
+  agents: CatalogAgent[]
+}
+
+/* ---------- 3.2: settings, as the settings window shows them ---------- */
+
+/** what one level sets: everything's, or a space's own on top of it */
+export interface LevelConfig {
+  /** what chats, tasks and reviews run on */
+  agents: { Chats: AgentPick; Tasks: AgentPick; Reviews: AgentPick }
+  /** a second agent reviews each task before it is handed in */
+  review: boolean
+  /** both Claude Code and Codex review each task, in parallel; it passes only when both pass it */
+  reviewBoth: boolean
+  /** when a finished task merges: when I mark it as done, when its checks pass, or right away */
+  merge: 'done' | 'checks' | 'now'
+  /** the agent attaches proof whenever there is something to show */
+  proof: boolean
+}
+
+export interface RepoConfig extends LevelConfig {
+  /** its key in the settings file's repos: its folder here, "<machine>:<folder>" on another machine */
+  key: string
+  folder: string
+  /** its machine; none: the one serving the app */
+  machine: string | null
+  /** its folder's last part */
+  name: string
+  /** the spaces sitting on it */
+  spaces: string[]
+  /** how many tasks work in it */
+  tasks: number
+  /** the rows it sets itself ("agents.Tasks", "merge", …): the rest are Everywhere's */
+  own: string[]
+}
+
+export interface Config {
+  all: LevelConfig
+  /** a space's own values, and which of them it set itself ("agents.Chats", "merge", …): the rest are Everything's */
+  spaces: Record<string, LevelConfig & { own: string[] }>
+  /** SHEP-335: the repos and folders tasks work in (or a space sits on), per machine, with their task settings (what
+   *  shapes a task: Tasks and Reviews run on, Review, Merge, Proof), and which of them each set itself */
+  repos?: RepoConfig[]
+  /** secrets by name (never their values): for every space, or one space */
+  secrets: { name: string; scope: string; at?: number }[]
+  /** every feature is a plugin: the optional ones and whether each is on */
+  plugins: { id: string; name: string; on: boolean; always?: boolean }[]
+  /** each agent subscription's use for its current windows */
+  plans: { name: string; windows: { name: string; used: number; resets?: string }[] }[]
+  /** the one command to run on a new machine to link it */
+  addMachine?: string
+  /** machines with a real screen whose desktop can be opened (Settings › Machines) */
+  desktops?: string[]
+  /** Settings › Shortcuts: the shortcuts the person changed (a command's id to its keys; empty: none), and whether
+   *  single-letter keys work; the same on every device */
+  shortcuts?: { keys: Record<string, string[]>; letters: boolean }
+  /** SHEP-565: Settings › Agents › Codex permission (Everywhere's only): what a Codex with no mode picked starts in
+   *  ("auto": Shepherdr's default) */
+  codexPerm?: string
+}
+
+/* ---------- 3.2: screens, an agent's browser and desktop ---------- */
+
+export interface ScreenInfo {
+  /** its tab in the space's browser: the address it shows */
+  b?: { url: string; title?: string }
+  /** its desktop: on which machine, its own virtual display or the Mac's one real screen (shared) */
+  d?: { of: string; own: boolean; busy?: string }
+  /** the agent is using it now (else it is idle: yours to use, with no bar at the bottom) */
+  active?: boolean
+  /** who drives: the agent, or the person after Take over */
+  driver?: 'agent' | 'you'
+  /** the agent is stuck on a step only a person can do: what, in a few words; settled: how it ended */
+  hands?: { what: string; settled?: 'done' | 'skip' }
 }

@@ -1,4 +1,4 @@
-"""SHEP-141: Shepherdr's data in its own folders, and the one-time move there from ~/.herdr (herdr_task/layout.py).
+"""SHEP-141: Shepherdr's data in its own folders, and the one-time move there from ~/.herdr (shepherdr_task/layout.py).
 
 Every test works in a throwaway home (tempfile): never the person's ~/.herdr, never a live task. The "machines" in
 the mixed-version tests are two throwaway homes, one moved and one not, with the shell and Python each version
@@ -6,6 +6,7 @@ really runs against the other.
 """
 import home_guard  # noqa: F401  (first: every test on a throwaway home, never the real one)
 import errno
+import fake_ab
 import json
 import os
 import shutil
@@ -19,7 +20,7 @@ from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "mods", "tasks", "bin"))
-from herdr_task import layout as L  # noqa: E402
+from shepherdr_task import layout as L  # noqa: E402
 
 SHEPHERDR = os.path.join(ROOT, "bin", "shepherdr")
 BUN = shutil.which("bun")
@@ -28,7 +29,7 @@ BUN = shutil.which("bun")
 # lists (core/tasklists.js), the settings window's push to another machine (mods/shepherdr-settings), the Jump
 # panel's and the web's read of artifacts. Its sync script is test/fixtures/install-3.1.26.py.
 OLD_READ_LISTS = ('cd "$HOME/.herdr/tasks" 2>/dev/null || exit 0; for f in *.json .*.json; do [ -f "$f" ] && printf "%s\\n" "$f" '
-                  '&& cat "$f" && printf "\\n@@herdr-task-list@@\\n"; done; true')
+                  '&& cat "$f" && printf "\\n@@shepherdr-task-list@@\\n"; done; true')
 OLD_PUSH = '''f="$HOME/.herdr/shepherdr.json"; mkdir -p "$HOME/.herdr" || exit 1
 if [ -f "$f" ] && ! grep -q '"pushed_from"' "$f"; then echo own; exit 0; fi
 if [ -f "$f" ] && [ "$(cat "$f")" = "$1" ]; then exit 0; fi
@@ -255,7 +256,7 @@ class Upgrade(Home):
         self.assertTrue(os.path.isfile(os.path.join(w.old("tasks"), "dev-shop.json")))
 
     def test_a_crash_after_the_rename_then_an_old_writer(self):
-        # moved, then the power went before the link; an older herdr-task then made ~/.herdr/tasks again and wrote a
+        # moved, then the power went before the link; an older shepherdr-task then made ~/.herdr/tasks again and wrote a
         # list there. The next run keeps both: nothing that moved is set aside in its place.
         w = self.w()
         real = os.replace
@@ -608,7 +609,7 @@ class MixedVersions(unittest.TestCase):
         self.assertEqual(json.load(open(w.path("tools")))["version"], "v9")
 
     def test_a_new_main_syncing_tools_to_both(self):
-        from herdr_task import machines
+        from shepherdr_task import machines
         for home, stamp in ((self.old, ".herdr/tools.json"), (self.new, ".local/share/shepherdr/tools.json")):
             payload = {"op": "install", "stamp": ".herdr/tools.json", "files": [], "links": [], "version": "v10", "from": "new-main",
                        "touch": [], "force": False}
@@ -622,37 +623,85 @@ class MixedVersions(unittest.TestCase):
 class ProjectId(unittest.TestCase):
     """A repo's tasks follow it when its folder is renamed: its id in .git/config, recorded in its list."""
 
-    def test_a_renamed_repo_keeps_its_tasks(self):
-        from herdr_task import store
-        tmp = tempfile.mkdtemp(prefix="shep-pid-")
-        self.addCleanup(shutil.rmtree, tmp, True)
-        repo = os.path.join(tmp, "shop")
-        os.makedirs(repo)
-        git(repo, "init", "-q", "-b", "main")
-        with mock.patch.object(store, "STORE", os.path.join(tmp, "tasks")):
-            with store.Store(store.locate(repo)) as s:
-                s.new("Cart")
-                s.dirty = True
-            pid = git(repo, "config", "--local", "--get", "shepherdr.id")
-            self.assertTrue(pid)
-            self.assertEqual(json.load(open(s.path))["project_id"], pid)
-            os.rename(repo, os.path.join(tmp, "shop-renamed"))
-            with store.Store(store.locate(os.path.join(tmp, "shop-renamed"))) as s2:
-                self.assertEqual(s2.path, s.path, "the same list, its slug and task keys kept")
-                self.assertEqual([t["title"] for t in s2.data["tasks"]], ["Cart"])
-            self.assertEqual(json.load(open(s.path))["folder"], os.path.realpath(os.path.join(tmp, "shop-renamed")))
-            # a second clone (its own .git/config, no id yet) gets its own list
-            other = os.path.join(tmp, "shop")
-            os.makedirs(other)
-            git(other, "init", "-q", "-b", "main")
-            self.assertNotEqual(store.store_path(store.locate(other)["folder"])[1], s.path)
+    def test_a_renamed_repo_keeps_its_tasks_and_artifacts(self):
+        from shepherdr_task import store
+        with tempfile.TemporaryDirectory(prefix="shep-pid-") as tmp:
+            repo = os.path.join(tmp, "shop")
+            git(tmp, "init", "-q", "-b", "main", repo)
+            git(repo, "remote", "add", "origin", "git@github.com:owner/shop.git")
+            artifacts = os.path.join(tmp, "artifacts")
+            os.makedirs(artifacts)
+            with mock.patch.multiple(store, STORE=os.path.join(tmp, "tasks"), ARTIFACTS=artifacts):
+                with store.Store(store.locate(repo)) as s:
+                    ref = s.ref(s.new("Cart"))
+                    s.data["github"] = {"repo": "owner/shop", "at": 123}
+                pid = git(repo, "config", "--local", "--get", "shepherdr.id")
+                self.assertEqual(store.read_list(s.path)["project_id"], pid)
+                old_art = store.folder_store_path(repo, artifacts)[1]
+                store.write_list(old_art, {"folder": repo, "name": "shop", "slug": s.slug,
+                                           "artifacts": [{"id": "cart", "folder": repo, "at": 10}]})
+                changed = os.path.join(tmp, "finance")
+                os.rename(repo, changed)
+                git(changed, "remote", "set-url", "origin", "https://github.com/owner/finance.git")
+                with store.Store(store.locate(changed), write=False) as old:
+                    self.assertEqual(old.find(ref)["title"], "Cart")
+                self.assertTrue(os.path.exists(s.path))
+                with store.Store(store.locate(changed)) as moved:
+                    self.assertEqual(moved.find(ref)["title"], "Cart")
+                    self.assertEqual(moved.new("Payments")["id"], 2)
+                self.assertEqual(moved.slug, store.slug_of(changed))
+                self.assertFalse(os.path.exists(s.path))
+                self.assertFalse(os.path.exists(old_art))
+                data = store.read_list(moved.path)
+                self.assertEqual((data["folder"], data["name"], data["github"]["repo"], data["project_id"]),
+                                 (changed, "finance", "owner/finance", pid))
+                new_art = store.read_list(store.folder_store_path(changed, artifacts)[1])
+                self.assertEqual((new_art["folder"], new_art["name"], new_art["artifacts"][0]["folder"]),
+                                 (changed, "finance", changed))
+
+    def test_a_new_list_uses_the_highest_peer_counter(self):
+        from shepherdr_task import machines, store
+        with tempfile.TemporaryDirectory(prefix="shep-next-") as tmp:
+            repo, other = os.path.join(tmp, "here"), os.path.join(tmp, "there")
+            git(tmp, "init", "-q", "-b", "main", repo)
+            git(tmp, "init", "-q", "-b", "main", other)
+            git(repo, "remote", "add", "origin", "git@github.com:owner/shop.git")
+            git(other, "remote", "add", "origin", "https://github.com/OWNER/SHOP")
+            peers = ("moved", "clone", "other")
+            for peer in peers:
+                os.makedirs(os.path.join(tmp, peer))
+            loc = store.locate(repo)
+
+            def read(peer, script, args, **kwargs):
+                pid, _ = args
+                if peer == "moved":
+                    d = {"folder": "/former", "project_id": pid, "tasks": [{"id": 18}], "next": 17}
+                elif peer == "clone":
+                    d = {"folder": other, "tasks": [{"id": 20}], "next": 32}
+                else:
+                    d = {"folder": "/elsewhere", "project_id": "different", "tasks": [{"id": 500}]}
+                root = os.path.join(tmp, peer)
+                store.write_list(os.path.join(root, "list.json"), d)
+                got = subprocess.run([sys.executable, "-c", script], input=json.dumps(args), capture_output=True, text=True,
+                                     env={**os.environ, "SHEPHERDR_TASK_STORE": root}, check=True)
+                return json.loads(got.stdout)
+
+            with mock.patch.object(store, "STORE", os.path.join(tmp, "tasks")), \
+                    mock.patch.object(machines, "connected_machines", return_value=[
+                        {"name": p, "state": "connected"} for p in peers]), \
+                    mock.patch.object(machines, "_remote_python", side_effect=read) as query:
+                with store.Store(loc) as s:
+                    self.assertEqual(s.new("Start here")["id"], 32)
+                with store.Store(loc) as s:
+                    self.assertEqual(s.new("Continue here")["id"], 33)
+                self.assertEqual(query.call_count, 3)
 
 
 class OneTable(unittest.TestCase):
-    """layout.py is the one source; core/paths.js, herdr-secret's and herdr-artifact's copies say the same."""
+    """layout.py is the one source; core/paths.js, shepherdr-secret's and shepherdr-artifact's copies say the same."""
 
     def test_python_copies(self):
-        for f in ("bin/herdr-secret", "mods/artifacts/bin/herdr-artifact"):
+        for f in ("bin/shepherdr-secret", "mods/artifacts/bin/shepherdr-artifact"):
             text = open(os.path.join(ROOT, f)).read()
             a = text.index("# ---- SHEP:")
             a = text.index("\n", a) + 1
@@ -670,27 +719,30 @@ class OneTable(unittest.TestCase):
         self.assertEqual(js["LAYOUT"], L.LAYOUT)
         self.assertEqual(js["KINDS"], {k: [o, b, r_] for k, (o, b, r_, _t, _big) in L.KINDS.items()})
 
-    def test_herdr_task_never_moves_a_tests_world(self):
-        with mock.patch.dict(os.environ, {"HERDR_TASK_STORE": "/nonexistent"}):
+    def test_shepherdr_task_never_moves_a_tests_world(self):
+        with mock.patch.dict(os.environ, {"SHEPHERDR_TASK_STORE": "/nonexistent"}):
             with mock.patch.object(L, "migrate", side_effect=AssertionError("moved")):
                 self.assertIsNone(L.ensure())
 
-    def test_browser_keeps_a_running_profiles_path(self):
+    def test_browser_sign_ins_move_and_the_spaces_profile_is_in_the_new_place(self):
         home = tempfile.mkdtemp(prefix="shep-browser-")
         self.addCleanup(shutil.rmtree, home, True)
         write(os.path.join(home, ".herdr", "browser", "dev-shop-2", "Default", "Cookies"), "signed in")
         L.migrate(home=home, env={}, mac=False)
-        name = lambda task: json.loads(subprocess.run(["sh", os.path.join(ROOT, "bin", "herdr-browser"), "--task", task, "--name"],
+        name = lambda task: json.loads(subprocess.run(["sh", os.path.join(ROOT, "bin", "shepherdr-browser"), "--task", task, "--name"],
                                                      env={"HOME": home, "PATH": os.environ["PATH"]}, capture_output=True, text=True).stdout)
-        # the browser started before the move: the same path agent-browser knows it by (a link to the same folder)
-        self.assertEqual(name("dev-shop#2")["profile"], os.path.join(home, ".herdr", "browser", "dev-shop-2"))
-        # a new task's browser: the new place
-        self.assertEqual(name("dev-shop#3")["profile"], os.path.join(home, ".local", "state", "shepherdr", "browser", "dev-shop-3"))
+        # 3.2: one browser per space, one profile: every task of the space names the same one, in the new place
+        new = os.path.join(home, ".local", "state", "shepherdr", "browser")
+        self.assertEqual(name("dev-shop#2")["profile"], os.path.join(new, "spaces", "list-dev-shop"))
+        self.assertEqual(name("dev-shop#3")["profile"], name("dev-shop#2")["profile"])
+        # 3.1's own profile of the task moved along, sign-ins kept: the space's browser starts from it
+        self.assertEqual(open(os.path.join(new, "dev-shop-2", "Default", "Cookies")).read(), "signed in")
 
 
 class BrowserSessionNames(unittest.TestCase):
     """SHEP-178: agent-browser's session name stays short (its socket path is at most 103 bytes), whatever the task's
-    folder; the same each call, one per task, and the old names where they fit."""
+    folder; the same each call, one per task, and the plain names where they fit. 3.2: the session is the task's own
+    page in its space's one browser."""
 
     LONG = "tmp-" + "very-long-folder-name-" * 6 + "demo#1"
 
@@ -700,12 +752,12 @@ class BrowserSessionNames(unittest.TestCase):
         self.log = os.path.join(self.home, "ab.log")
         self.bin = os.path.join(self.home, "agent-browser")
         with open(self.bin, "w") as f:
-            f.write('#!/bin/sh\n[ "$1" = --version ] && { echo "agent-browser 0.41.1"; exit 0; }\necho "$*" >> %s\n' % self.log)
+            f.write(fake_ab.script('echo "$sess: $*" >> %s' % self.log))
         os.chmod(self.bin, 0o755)
 
     def run_it(self, task, *args):
-        env = {"HOME": self.home, "PATH": os.environ["PATH"], "HERDR_BROWSER_BIN": self.bin}
-        return subprocess.run(["sh", os.path.join(ROOT, "bin", "herdr-browser"), "--task", task, *args],
+        env = {"HOME": self.home, "PATH": os.environ["PATH"], "SHEPHERDR_BROWSER_BIN": self.bin, **fake_ab.ENV}
+        return subprocess.run(["sh", os.path.join(ROOT, "bin", "shepherdr-browser"), "--task", task, *args],
                               env=env, capture_output=True, text=True)
 
     def session(self, task):
@@ -718,13 +770,13 @@ class BrowserSessionNames(unittest.TestCase):
             return []
 
     def test_a_long_folder_gets_a_short_stable_name(self):
-        from herdr_task.browsers import session_of
+        from shepherdr_task.browsers import session_of
         s = self.session(self.LONG)
         self.assertLessEqual(len(s), 40)
-        self.assertRegex(s, r"^herdr-[A-Za-z0-9_-]+-[0-9a-f]{8}$")
-        self.assertTrue(s.startswith("herdr-g-folder-name-demo-1-"), s)
+        self.assertRegex(s, r"^shepherdr-[A-Za-z0-9_-]+-[0-9a-f]{8}$")
+        self.assertTrue(s.startswith("shepherdr-g-folder-name-demo-1-"), s)
         self.assertEqual(s, self.session(self.LONG))  # the same every call
-        name = json.loads(self.run_it(self.LONG, "--name").stdout)["profile"].rsplit("/", 1)[1]
+        name = json.loads(self.run_it(self.LONG, "--name").stdout)["name"]
         self.assertEqual(session_of(self.LONG, name), s)  # the tick looks for the same one
 
     def test_two_tasks_with_the_same_tail_differ(self):
@@ -734,26 +786,23 @@ class BrowserSessionNames(unittest.TestCase):
         self.assertEqual(a.rsplit("-", 1)[0], b.rsplit("-", 1)[0])
 
     def test_short_names_stay_as_they_were(self):
-        self.assertEqual(self.session("dev-shepherdr#168"), "herdr-dev-shepherdr-168")
-        self.assertEqual(self.session(".config-herdr-app#57"), "herdr-config-herdr-app-57")
-        from herdr_task.browsers import session_of
-        self.assertEqual(session_of("dev-shop#2", "dev-shop-2"), "herdr-dev-shop-2")
+        self.assertEqual(self.session("dev-shepherdr#168"), "shepherdr-dev-shepherdr-168")
+        self.assertEqual(self.session(".config-herdr-app#57"), "shepherdr-config-herdr-app-57")
+        from shepherdr_task.browsers import session_of
+        self.assertEqual(session_of("dev-shop#2", "dev-shop-2"), "shepherdr-dev-shop-2")
 
-    def test_a_browser_opened_under_the_old_name_is_closed_once(self):
-        task = "home-someone-dev-a-rather-long-repo#12"   # 37 characters: fit before, cut now
-        s = self.session(task)
-        self.run_it(task, "open", "about:blank")
-        self.run_it(task, "snapshot")
-        self.assertEqual(self.calls(), [
-            "--session herdr-home-someone-dev-a-rather-long-repo-12 close",
-            "--session %s --profile %s open about:blank" % (s, os.path.join(self.home, ".herdr", "browser", task.replace("#", "-"))),
-            "--session %s --profile %s snapshot" % (s, os.path.join(self.home, ".herdr", "browser", task.replace("#", "-"))),
-        ])
+    def test_a_long_names_commands_run_in_its_short_session(self):
+        s = self.session(self.LONG)
+        self.assertEqual(self.run_it(self.LONG, "--space", "sp1", "open", "about:blank").returncode, 0)
+        self.assertEqual(self.run_it(self.LONG, "--space", "sp1", "snapshot").returncode, 0)
+        self.assertEqual(self.calls(), ["%s: open about:blank" % s, "%s: snapshot" % s])
 
-    def test_a_name_too_long_to_have_run_isnt_closed(self):
-        self.run_it(self.LONG, "snapshot")
-        self.assertEqual(len(self.calls()), 1)
-        self.assertIn("snapshot", self.calls()[0])
+    def test_the_space_has_one_profile_whatever_the_task(self):
+        a = json.loads(self.run_it("dev-shop#1", "--space", "sp1", "--name").stdout)
+        b = json.loads(self.run_it(self.LONG, "--space", "sp1", "--name").stdout)
+        self.assertEqual(a["profile"], os.path.join(self.home, ".herdr", "browser", "spaces", "sp1"))
+        self.assertEqual((b["profile"], b["owner"]), (a["profile"], "shepherdr-s-sp1"))
+        self.assertNotEqual(a["session"], b["session"])
 
 
 if __name__ == "__main__":

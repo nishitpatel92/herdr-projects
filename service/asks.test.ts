@@ -18,8 +18,11 @@ test("a permission becomes a card, and Allow answers the hook as the window's ca
   const asks = new Asks();
   asks.start();
   expect(asks.of("t5").length).toBe(1);
+  // #1078: marked seen, so a Codex hook knows a card shows it (else Codex asks in its terminal in seconds)
+  expect(existsSync(join(dir, "seen", "t5.100.1"))).toBe(true);
   const q = new Compat().question(asks.of("t5")[0], "p:sp1");
-  expect(q).toMatchObject({ title: "Run: npm test", kind: "Question", choices: [{ label: "Allow" }, { label: "Deny" }] });
+  // 3.2's permission card: the request in the agent's own words, Allow once and Decline
+  expect(q).toMatchObject({ title: "Run a command", kind: "Question", command: "Run the tests\nnpm test", choices: [{ label: "Allow once" }, { label: "Decline" }] });
   asks.answer("t5.100.1", { choice: 0 });
   expect(JSON.parse(readFileSync(join(dir, "ans", "t5.100.1.json"), "utf8")).hookSpecificOutput.decision.behavior).toBe("allow");
   expect(readFileSync(join(dir, "end", "t5.100.1"), "utf8")).toBe("Allowed on the web\n");
@@ -102,6 +105,8 @@ test("another machine's ask: a card here, answered there", async () => {
   const [a] = asks.of("m3/t12");
   expect(a).toMatchObject({ id: "m3/t12.1700000000.7", machine: "m3", local: "t12.1700000000.7" });
   expect(a.req.tool_input.command).toBe("npm\ttest");
+  // #1078: marked seen there, so a Codex hook knows a card shows it and keeps waiting
+  expect(existsSync(join(td, "seen", "t12.1700000000.7"))).toBe(true);
   expect(calls[0]).toMatchObject({ method: "machine.exec", on: "m3" });
   // what is open here stays across a read of this machine's own
   (asks as any).read();
@@ -163,4 +168,37 @@ test("a question's previews show on the card and go back with the pick and its n
   const d = JSON.parse(readFileSync(join(dir, "ans", "t50.100.1.json"), "utf8")).hookSpecificOutput.decision;
   expect(d.updatedInput.answers).toEqual({ "Which layout?": "List" });
   expect(d.updatedInput.annotations).toEqual({ "Which layout?": { preview: "- a\n- b", notes: "keep it short" } });
+});
+
+// GitHub #1428: the web card sends each step as it was picked ({ choice }, { choices }), through the answer action, not
+// as words: each must reach Claude as the option's name, never "[object Object]". Its body as cards.tsx sends it.
+test("a several-question card's picks, through the answer action, reach Claude as the options' names", async () => {
+  const { act } = await import("./actions.ts");
+  put("t60.100.1", { tool_name: "AskUserQuestion", tool_input: { questions: [
+    { question: "Which color?", header: "Color", options: [{ label: "Red (Recommended)" }, { label: "Blue" }] },
+    { question: "Which sizes?", header: "Size", multiSelect: true, options: [{ label: "S" }, { label: "M" }, { label: "L" }] },
+    { question: "Anything else?", header: "Else", options: [{ label: "No" }] }] } });
+  const asks = new Asks();
+  asks.start();
+  const compat = { asks } as any;
+  // a missing pick or an empty one is still refused
+  await expect(act({} as any, { type: "answer", chat: "p:sp1", question: "t60.100.1", answers: [{ choice: 0 }, { choices: [] }, { choice: 0 }] }, compat)).rejects.toThrow("Answer every question first.");
+  await expect(act({} as any, { type: "answer", chat: "p:sp1", question: "t60.100.1", answers: [{ choice: 9 }, { choices: [0] }, { choice: 0 }] }, compat)).rejects.toThrow("Answer every question first.");
+  await act({} as any, { type: "answer", chat: "p:sp1", question: "t60.100.1", answers: [{ choice: 0 }, { choices: [0, 2] }, { other: "Ship it Friday" }] }, compat);
+  const out = JSON.parse(readFileSync(join(dir, "ans", "t60.100.1.json"), "utf8")).hookSpecificOutput.decision;
+  expect(out.updatedInput.answers).toEqual({ "Which color?": "Red", "Which sizes?": "S, L", "Anything else?": "Ship it Friday" });
+});
+
+test("a one-question card through the answer action: a pick, several picks, or typed words", async () => {
+  const { act } = await import("./actions.ts");
+  const q = { tool_name: "AskUserQuestion", tool_input: { questions: [{ question: "Which sizes?", header: "Size", multiSelect: true, options: [{ label: "S" }, { label: "M" }] }] } };
+  put("t61.100.1", q); put("t62.100.1", q); put("t63.100.1", q);
+  const asks = new Asks();
+  asks.start();
+  const compat = { asks } as any;
+  await act({} as any, { type: "answer", chat: "p:sp1", question: "t61.100.1", choice: 1 }, compat);
+  await act({} as any, { type: "answer", chat: "p:sp1", question: "t62.100.1", choices: [0, 1] }, compat);
+  await act({} as any, { type: "answer", chat: "p:sp1", question: "t63.100.1", other: "XL" }, compat);
+  const got = (id: string) => JSON.parse(readFileSync(join(dir, "ans", `${id}.json`), "utf8")).hookSpecificOutput.decision.updatedInput.answers["Which sizes?"];
+  expect([got("t61.100.1"), got("t62.100.1"), got("t63.100.1")]).toEqual(["M", "S, M", "XL"]);
 });

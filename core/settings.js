@@ -1,9 +1,9 @@
 // Shepherdr settings' rows as data: each row's key in ~/.config/shepherdr/settings.json, its words and its choices, and every
 // title, line and button word the window's Settings say (mods/shepherdr-settings), so the window, the service and the
-// web app's Settings say the same. herdr-task reads the file (herdr_task/settings.py: settings_for); its defaults are
+// web app's Settings say the same. shepherdr-task reads the file (shepherdr_task/settings.py: settings_for); its defaults are
 // DEFAULTS there and here.
 // Shared core: the source is core/settings.js; bin/sync-shared copies it into the mods in lib/COPIES.
-import { NAMES, levelName, current, rowFor, menuFor, permAcross } from "./agents.js";
+import { NAMES, levelName, current, rowFor, menuFor, permAcross, speedName, speedFor } from "./agents.js";
 import { SERVE } from "./host.js";
 
 // ---- the frame -------------------------------------------------------------------------------------------------
@@ -12,13 +12,8 @@ import { SERVE } from "./host.js";
 export const SECTIONS = [
   { id: "agents", title: "Agents", icon: "bot", space: true },
   { id: "tasks", title: "Tasks", icon: "list-checks", space: true },
-  // Everywhere's heartbeat, schedule and events, and a space's own (core/autopilot.js); a space switches it on in its
-  // Assistant's header
-  { id: "autopilot", title: "Autopilot", icon: "plane", space: true },
-  { id: "notify", title: "Notify", icon: "bell", space: true },
   { id: "secrets", title: "Secrets", icon: "key", space: true },
   { id: "machines", title: "Machines", icon: "network" },
-  { id: "window", title: "Window", icon: "layout" },
   { id: "web", title: "Web", icon: "globe" },
 ];
 // The window's title over its pages: Everywhere's, or a space's own.
@@ -76,7 +71,6 @@ export const INSTRUCTIONS = {
     coordinator: "Every Assistant uses this. Repo-specific rules go in the repo's AGENTS.md or CLAUDE.md. Changes apply when an Assistant restarts.",
     worker: "Every worker gets this first. Repo-specific rules go in the repo's AGENTS.md or CLAUDE.md. Changes apply to the next task that starts.",
     reviewer: "Every reviewer gets this first. Repo-specific rules go in the repo's AGENTS.md or CLAUDE.md. Changes apply to the next review.",
-    heartbeat: "Autopilot's heartbeat, plain text: an Assistant on Autopilot gets it on every wake. Changes apply from the next wake.",
   },
 };
 export const USE_OTHER_CLI = "Use other CLI";
@@ -84,13 +78,26 @@ export const LOADING_AGENTS = "Loading agents…";
 // An unset Reviewer's button: what runs, the other CLI.
 export const otherCliWords = (cli) => `Other CLI (${NAMES[cli] ?? cli})`;
 export const otherCli = (worker) => (worker === "codex" ? "claude" : "codex");
-// Reactions (herdr-task's reactions.py): every agent (Assistants, task workers, automation runs, agent tabs) reacts to
+// Reactions (shepherdr-task's reactions.py): every agent (Assistants, task workers, automation runs, agent tabs) reacts to
 // some of your messages with an emoji; off, none does. Kept as agents.reactions; SHEP-42 kept it as assistant.reactions
 // (upgradeReactions moves it).
 export const REACTIONS = { title: "Reactions", about: "Agents react to some of your messages with an emoji, as a person would." };
-// Suggested next message (SHEP-186): an agent ends its reply with what you would likely say next, shown greyed out in the
-// box: Enter sends it, Tab fills it in, typing replaces it. Off: no agent suggests, and none is shown.
-export const SUGGESTIONS = { title: "Suggested next message", about: "Your agents suggest what you'd likely say next, greyed out in the box: Enter sends it, Tab fills it in." };
+// Suggested replies (SHEP-186): an agent ends its reply with one to three replies you would likely send next, shown as
+// bubbles above the box: a tap sends one, a press held puts it in the box to edit. Off: no agent suggests, none show.
+export const SUGGESTIONS = { title: "Suggested replies", about: "Your agents suggest up to three replies you'd likely send next, or one per option when they ask, as bubbles above the box: tap one to send it." };
+// Codex permission (SHEP-565): the mode a Codex task, Assistant or helper starts in when nothing more specific picks
+// one (a task's, a role's, a chat's own pick wins). Unset: Shepherdr's default, Auto. Kept as agents.codex_perm,
+// Everywhere's only; shepherdr-task's settings.py codex_perm reads the same key.
+export const CODEX_PERMS = [["auto", "Auto"], ["read-only", "Read only"], ["approve", "Approve for me"], ["full", "Full access"]];
+export const CODEX_PERM = { title: "Codex permission", about: "What Codex starts in when you haven't picked a mode for that task, Assistant or chat. Full access runs without asking or a sandbox." };
+export function codexPermOf(file) {
+  const v = file?.everywhere?.agents?.codex_perm;
+  return CODEX_PERMS.some(([id]) => id === v) ? v : "auto";
+}
+// Settings › Machines (SHEP-565): what uses a machine's memory, by task; what a task kept running for you, with Stop;
+// what Shepherdr stopped after its task finished (shepherdr-task's leftovers.py).
+export const LEFTOVERS = { memory: "Memory by task", none: "Nothing of a task's running now.", stop: "Stop", kept: "Kept running for you",
+  notRunning: "not running now", stopped: "Stopped after its task finished" };
 // A settings file's layers (everywhere, machines, spaces) with SHEP-42's assistant.reactions moved to agents.reactions
 // (a layer that has both keeps agents'), and Everywhere's star_prompt dropped (the one-time GitHub star card, SHEP-79,
 // is gone: SHEP-225). Changes cfg in place and returns it.
@@ -106,7 +113,7 @@ export function upgradeReactions(cfg) {
   }
   return cfg;
 }
-// Feedback offers (herdr-task's feedback.py, SHEP-78): an agent that hits a problem in Shepherdr itself offers once to
+// Feedback offers (shepherdr-task's feedback.py, SHEP-78): an agent that hits a problem in Shepherdr itself offers once to
 // file it as a GitHub issue, filed only on your yes. Kept as agents.feedback (on unless turned off) and, Everywhere's
 // only, agents.feedback_repo (the repo it files to; empty: upstream Shepherdr's).
 export const FEEDBACK = {
@@ -124,7 +131,7 @@ export function feedbackRepo(v) {
   return /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(s) ? s : null;
 }
 export const BACKUP = { title: "Backup agent", about: "The other CLI takes over a task once when its agent can't go on." };
-// The machines where the other CLI can't take over (herdr-task's check, ~/.local/state/shepherdr/cli-check.json's machines: this
+// The machines where the other CLI can't take over (shepherdr-task's check, ~/.local/state/shepherdr/cli-check.json's machines: this
 // computer is ""), in one line. m: the scope's machine ("local" or its name), null for Everywhere (every machine).
 export function backupProblem(checks, m, cli) {
   const here = Object.entries(checks ?? {}).filter(([k]) => m === null || k === (m === LOCAL ? "" : m));
@@ -134,18 +141,19 @@ export function backupProblem(checks, m, cli) {
 
 // The model menu's words (mods/chat-models, settings mode) and its button's: "Opus 5.5 · 1M · High".
 // the model list's headings come from core/agents.js modelSections (Pinned, Recent, Models)
-export const MODEL_MENU = { reasoning: "Reasoning", fast: "Fast", permissions: "Permissions" };
+export const MODEL_MENU = { reasoning: "Reasoning", fast: "Fast", ultrafast: "Ultrafast", permissions: "Permissions" };
 const modelOf = (menus, sel) => menus?.[sel?.agent]?.models?.find((m) => m.id === sel.model) ?? null;
 export function modelLabel(menus, sel) {
   const m = modelOf(menus, sel);
   const level = sel?.effort ?? m?.defaultEffort ?? null;
-  return [m?.name ?? sel?.model, levelName(level), sel?.fast ? "Fast" : null].filter(Boolean).join(" · ") || "Choose a model";
+  return [m?.name ?? sel?.model, levelName(level), speedName(sel?.fast)].filter(Boolean).join(" · ") || "Choose a model";
 }
 // What the agents offer, from each CLI's own settings (agents.js parseDefaults) and which are installed:
 // { menus, permDefault, defaults } (defaults: the first installed CLI's own, what an unset role runs).
-export function choicesFrom(dflts, installed = { claude: true, codex: true }) {
+// `codexPerm`: Settings' Codex permission (codexPermOf).
+export function choicesFrom(dflts, installed = { claude: true, codex: true }, codexPerm = "auto") {
   const menus = Object.fromEntries(["claude", "codex"].filter((k) => installed[k]).map((k) => [k, menuFor(k, dflts[k])]));
-  const permDefault = { claude: dflts.claude?.mode ?? "manual", codex: "auto" };
+  const permDefault = { claude: dflts.claude?.mode ?? "manual", codex: codexPerm };
   const first = menus.claude ? "claude" : Object.keys(menus)[0] ?? "claude";
   const c = current(first, [], {}, dflts[first]);
   const model = rowFor(first, c) ?? menus[first]?.models?.[0]?.id ?? null;
@@ -159,6 +167,12 @@ export function roleSel(role, own, choices, worker) {
     return { sel: { agent: o, model: choices.menus[o].models[0]?.id ?? null, effort: null, fast: false, perm: choices.permDefault?.[o] ?? null }, unset: true };
   return { sel: choices?.defaults ? { ...choices.defaults } : null, unset: true };
 }
+// What an Assistant's chat starts on before its first message, as its model button says it (the window's chat
+// loadChoice, the web's): the choice kept or set (`st`: { agent, model, effort, fast, perm }) when its agent is on
+// offer there, else the defaults (the first installed CLI's own).
+export function freshSel(st, choices) {
+  return st?.agent && choices?.menus?.[st.agent] ? { perm: choices.permDefault?.[st.agent] ?? null, effort: null, fast: false, ...st } : { ...(choices?.defaults ?? {}) };
+}
 // A model picked in the menu: the effort and speed stay where it has them; another agent brings its own permission
 // modes, the nearest to the one chosen (agents.js permAcross).
 export function chooseModel(menus, permDefault, sel, agent, id) {
@@ -166,7 +180,7 @@ export function chooseModel(menus, permDefault, sel, agent, id) {
   if (!m) return sel;
   const next = { ...sel, agent, model: id };
   if (next.effort && !m.efforts.includes(next.effort)) next.effort = null;
-  if (!m.fast) next.fast = false;
+  next.fast = speedFor(m, next.fast);
   if (agent !== sel.agent) {
     next.perm = permAcross(sel.perm, agent, permDefault);
     next.fast = false;
@@ -177,21 +191,29 @@ export function chooseModel(menus, permDefault, sel, agent, id) {
 // ---- Tasks -----------------------------------------------------------------------------------------------------
 // One line under each row's title (by its key, section.field).
 export const ABOUT = {
-  "tasks.merge": "Who merges a task once it's Ready: you, by accepting it, or Herdr.",
+  "tasks.merge": "Who merges a task once it's Ready: you, by accepting it, or Shepherdr.",
   "tasks.review_rounds": "A task's agent has its work reviewed and fixes what's found.",
   "tasks.must_fix": "What the agent fixes before it says ready. It lists the rest.",
   "tasks.proof": "Each task shows real proof of its work in one artifact, linked from Accept.",
-  "tasks.max_running": "Per folder. More wait their turn and start by themselves.",
   "tasks.archive_after": "Done tasks move to Archived, with their chat and summary.",
   "tasks.worktrees": "In a git repo, each task gets its own worktree and branch.",
   "automations.enabled": "Tasks an agent set to start on a schedule or an event.",
 };
-// What a task's agent is told to do first and last (tasks.start_notes / finish_notes), each a box under its words.
+// Each a box under its words, saved in tasks.<field>: the shell command run in each new worktree before its agent
+// (tasks.setup, #1197: shepherdr-task runs it, a failure holds the task), then what a task's agent is told to do first
+// and last (tasks.start_notes / finish_notes), and the command Herdr runs in the repo once a task is done
+// (tasks.accept_command, #1102: shepherdr-task's after_accept.py). mono: a command, in monospace.
 export const NOTES = [
-  { id: "start", title: "When a task starts", about: "Steps its agent does before the work.",
+  { id: "setup", field: "setup", mono: true, title: "Before the agent starts",
+    about: "A shell command run in each new worktree first. If it fails, the agent doesn't start and the task says why.",
+    example: "bun install" },
+  { id: "start", field: "start_notes", title: "When a task starts", about: "Steps its agent does before the work.",
     example: "Install packages, copy .env from the main folder" },
-  { id: "finish", title: "When a task finishes", about: "Steps its agent does before it says the task is ready.",
+  { id: "finish", field: "finish_notes", title: "When a task finishes", about: "Steps its agent does before it says the task is ready.",
     example: "Stop the dev server you started, delete temp files" },
+  { id: "accept", field: "accept_command", mono: true, title: "When a task is accepted",
+    about: "A command Shepherdr runs in the repo once it's done, to clean up what it made. $SHEPHERDR_TASK_ID, $SHEPHERDR_TASK_BRANCH and $SHEPHERDR_TASK_WORKTREE say which task.",
+    example: "dropdb --if-exists \"test_$SHEPHERDR_TASK_ID\"" },
 ];
 export const SAVED = "Saved";
 // Base branch, a space's only (tasks.base): checked before it's saved.
@@ -204,27 +226,36 @@ export const BASE = {
 };
 // A branch name git could have (before asking git whether it is there).
 export const branchShape = (b) => !/^-|[\s~^:?*[\\]|\.\.|@\{/.test(b);
-// Branch names (tasks.branch, #570): a folder's new task branches, Everywhere's or a space's own; herdr-task fills
+// Branch names (tasks.branch, #570): a folder's new task branches, Everywhere's or a space's own; shepherdr-task fills
 // it in (settings.py BRANCH_PATTERN, branch_pattern_problem). A task's own --branch wins.
 export const BRANCH = {
   title: "Branch names",
-  about: "New tasks' branches. {n} is its number, {key} its id (SHEP-4), {slug} its title.",
-  pattern: "task/{n}-{slug}",
+  about: "New tasks' branches. {slug} is the task's title; a name already taken gets -2.",
+  pattern: "task/{slug}",
 };
-// Why a Branch names pattern can't be used, or "" (herdr-task's branch_pattern_problem says the same).
+// Extra flags (tasks.claude_flags, tasks.codex_flags, #1222): a CLI's own launch flags for a space's task agents, such
+// as --advisor opus. shepherdr-task checks them (`shepherdr-task flags`, flags.py: real flags only, none Shepherdr sets) and
+// keeps them one word each (--advisor=opus); a task's own (--flags, --set flags=) replace them.
+export const FLAGS = {
+  rows: [["claude", "Claude Code flags"], ["codex", "Codex flags"]],
+  about: (cli) => `Extra flags for ${cli} when it runs a task, as you'd type them. A task can set its own. Empty: the level above's; "none": no extra flags.`,
+  example: { claude: "--advisor opus", codex: "--search" },
+  none: "none",
+};
+// Flags as one line, quoted only where a shell needs it: ["--advisor=opus", "--name=a b"] -> --advisor=opus '--name=a b'.
+export function flagWords(list) {
+  return (Array.isArray(list) ? list : []).map((w) => (/^[\w@%+=:,./-]+$/.test(String(w)) ? String(w) : `'${String(w).replace(/'/g, `'"'"'`)}'`)).join(" ");
+}
+// Why a Branch names pattern can't be used, or "" (shepherdr-task's branch_pattern_problem says the same).
 export function branchPattern(pattern) {
   const p = String(pattern ?? "").trim();
   if (!p) return "";
-  if (!p.includes("{n}") && !p.includes("{key}")) return "Put {n} or {key} in it, so each task's branch is its own.";
+  if (!p.includes("{slug}") && !p.includes("{n}") && !p.includes("{key}")) return "Put {slug} in it (the task's title), so each task's branch is its own.";
   if (/\{(?!(?:n|key|slug)\})[^}]*\}/.test(p)) return "Only {n}, {key} and {slug} can be filled in.";
   const sample = p.replaceAll("{n}", "4").replaceAll("{key}", "ABC-4").replaceAll("{slug}", "fix-login");
   if (/^[-/]|[/.]$|\.lock$|[\s~^:?*[\\]|\.\.|@\{|\/\/|\/\./.test(sample)) return "That isn't a name git allows for a branch.";
   return "";
 }
-
-// ---- Notify ----------------------------------------------------------------------------------------------------
-export const NOTIFY_ABOUT = "What reaches you from a space's Assistant. Tasks always alert.";
-export const notifyMachineAbout = (v) => `Its spaces use ${v}.`;
 
 // ---- Secrets ---------------------------------------------------------------------------------------------------
 export const SECRETS = {
@@ -279,9 +310,9 @@ export const MACHINES = {
 // What the old machine scope could hold, as the person knows it.
 export const OLD_NAMES = { coordinator: "Assistant", worker: "Workers", reviewer: "Reviewer", backup: "Backup agent",
   automations: "Run automations", merge: "Merge", review_rounds: "Review", must_fix: "Must fix", proof: "Proof",
-  max_running: "Tasks at once", archive_after: "Archive Done after", worktrees: "Worktrees",
-  start_notes: "When a task starts", finish_notes: "When a task finishes", base: "Base branch", branch: "Branch names", agents: "Reactions" };
-// Home Assistant's line: on or off, and what herdr-task's home round last found there (~/.local/share/shepherdr/tasks/.home.json).
+  archive_after: "Archive Done after", worktrees: "Worktrees",
+  setup: "Before the agent starts", start_notes: "When a task starts", finish_notes: "When a task finishes", accept_command: "When a task is accepted", base: "Base branch", branch: "Branch names", agents: "Reactions" };
+// Home Assistant's line: on or off, and what shepherdr-task's home round last found there (~/.local/share/shepherdr/tasks/.home.json).
 export function homeAbout(on, st) {
   return !on ? "Off: nobody watches its disk, load and processes."
     : st?.assistant ? "Its home space's Assistant watches its disk, load and processes."
@@ -290,61 +321,24 @@ export function homeAbout(on, st) {
     : "No home space there.";
 }
 
-// ---- Window ----------------------------------------------------------------------------------------------------
-// On/off switches kept in shared state (on unless false), then Add-ons (lib/addons.json's switches).
-export const SWITCHES = [
-  { id: "tabs", title: "Show tabs", about: "The space's tabs, in the bar at the top. The bar's buttons stay either way.",
-    key: "tabbar.tabs" },
-  { id: "worktrees", title: "Worktrees in the sidebar", about: "A repo's worktree spaces, listed under it.",
-    key: "sidebar.worktrees" },
-  { id: "unread", title: "Bold unread spaces", about: "A space whose Assistant has something new shows bold and bright.",
-    key: "sidebar.unread" },
-  { id: "counts", title: "Red counts", about: "What needs you, counted in red on spaces, tabs and Tasks.", key: "counts.red" },
-  { id: "greens", title: "Green counts", about: "Tasks in Ready, counted in green on spaces, tabs and Tasks.", key: "counts.green" },
-  { id: "filters", title: "Status filters in Tasks", about: "The row of status chips under the Tasks search.",
-    key: "tasks.filters" },
-  { id: "place", title: "Show space on task rows", about: "Each task row names its space and machine, dimmed on the right.",
-    key: "tasks.place" },
-  { id: "helpers", title: "Show subagents above the chat box", about: "The agent's own subagents at work, listed over the box.",
-    key: "chat.helpers" },
-  { id: "assistant", title: "Assistant in new spaces", about: "A new space opens with its Assistant's chat, else a terminal.",
-    key: "coordinator.auto" },
-];
-export const ADDONS = "Add-ons";
-// Usage insights' Delete, under its switch (the window's and the web's Settings > Window): every machine's log.
-export const INSIGHTS = {
-  title: "Delete usage data",
-  about: "Deletes the usage log on this computer and on your other machines. It starts again from now while the add-on is on.",
-  button: "Delete",
-  done: "Deleted.",
-  missed: (names) => `Deleted here. Not reached: ${names}. Try again when they're online.`,
-};
-// An add-on's line: its about, and what stops a flip (stop: the titles in the way).
-export function addonAbout(about, now, stop) {
-  if (!stop.length) return about;
-  const one = stop.length === 1, names = stop.join(", ");
-  return now ? `${about} ${names} need${one ? "s" : ""} it: turn ${one ? "that" : "them"} off first.`
-    : `${about} Needs ${names}: turn ${one ? "it" : "them"} on first.`;
-}
-
 // ---- Web -------------------------------------------------------------------------------------------------------
 export const WEB = { title: "Shepherdr on the web", link: "Link", copy: "Copy", copied: "Copied", phone: "Open it on your phone" };
-// The Web page's state line: off (the Web add-on), not read yet, no service, or what the service last said (web.json).
+// The Web page's state line: not read yet, no service, or what the service last said (web.json).
 // Served from another machine (Serve from, core/host.js): says which; a move under way says that first.
-export const webState = (off, loaded, w) => (off ? "Off. Turn it on under Window › Add-ons." : !loaded ? "Reading…"
+export const webState = (loaded, w) => (!loaded ? "Reading…"
   : !w ? "Shepherdr's service isn't running here." : w.serve?.moving ? SERVE.moving(w.serve.moving)
   : w.serve?.host && !w.serve.reachable ? SERVE.unreachable(w.serve.host) : w.why ? w.why
   : w.serve?.host ? SERVE.elsewhere(w.serve.host) : "On, private to your tailnet.");
 
 // ---- the rows' choices -----------------------------------------------------------------------------------------
-export const MERGE = [["ask", "On Accept"], ["checks", "After checks pass"], ["auto", "Right away"]];
+export const MERGE = [["ask", "On Accept"], ["checks", "After all checks pass"], ["auto", "Right away"]];
 export const MUST_FIX = [["blocker", "Blockers"], ["major", "Major and up"], ["minor", "Everything"]];
 export const ROUNDS = [[0, "Off"], [1, "1 round"], [2, "2 rounds"], [3, "3 rounds"]];
 export const ARCHIVE = [[0, "Off"], [1, "1 day"], [3, "3 days"], [7, "1 week"], [30, "1 month"]];
 export const ONOFF = [[true, "On"], [false, "Off"]];
 
-export const DEFAULTS = { tasks: { merge: "ask", review_rounds: 0, must_fix: "major", max_running: 10, worktrees: true, archive_after: 7, proof: true }, automations: { enabled: true },
-  agents: { reactions: true, suggestions: true, feedback: true, feedback_repo: "" } };
+export const DEFAULTS = { tasks: { merge: "ask", review_rounds: 0, must_fix: "major", worktrees: true, archive_after: 7, proof: true }, automations: { enabled: true },
+  agents: { reactions: true, suggestions: true, feedback: true, feedback_repo: "", codex_perm: "" } };
 
 // [section, field, label, choices | { min, max }]
 export const TASK_ROWS = [
@@ -352,7 +346,6 @@ export const TASK_ROWS = [
   ["tasks", "review_rounds", "Review", ROUNDS],
   ["tasks", "must_fix", "Must fix", MUST_FIX],
   ["tasks", "proof", "Proof", ONOFF],
-  ["tasks", "max_running", "Tasks at once", { min: 1, max: 10 }],
   ["tasks", "archive_after", "Archive Done after", ARCHIVE],
   ["tasks", "worktrees", "Worktrees", ONOFF],
   ["automations", "enabled", "Run automations", ONOFF],

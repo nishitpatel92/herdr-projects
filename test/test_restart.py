@@ -1,4 +1,4 @@
-"""mods/coordinator/restart.sh for another machine's agent: it runs there, over hc (SHEP-107)."""
+"""service/restart.sh for another machine's agent: it runs there, over hc (SHEP-107)."""
 import home_guard  # noqa: F401  (first: every test on a throwaway home, never the real one)
 import json
 import os
@@ -15,7 +15,7 @@ def read(p):
 
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SCRIPT = os.path.join(ROOT, "mods", "coordinator", "restart.sh")
+SCRIPT = os.path.join(ROOT, "service", "restart.sh")
 
 # A fake hc: logs each call (and what came on stdin); `exec` answers as the other machine would, `machine ls` says
 # whether that machine is reachable.
@@ -48,13 +48,13 @@ class RemoteRestart(unittest.TestCase):
         return r, d
 
     def test_runs_on_its_machine(self):
-        r, d = self.run_script("connected", {"HERDR_RESTART_CHAT": "pane1", "HERDR_RESTART_RESUME": "1"})
+        r, d = self.run_script("connected", {"SHEPHERDR_RESTART_CHAT": "pane1", "SHEPHERDR_RESTART_RESUME": "1"})
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stdout.strip(), "vmb/t9")
         args = read(os.path.join(d, "exec-args")).split("\n")
         self.assertEqual(args[:3], ["exec", "--on", "vmb"])
-        self.assertIn("HERDR_RESTART_CHAT=pane1", args)
-        self.assertIn("HERDR_RESTART_RESUME=1", args)
+        self.assertIn("SHEPHERDR_RESTART_CHAT=pane1", args)
+        self.assertIn("SHEPHERDR_RESTART_RESUME=1", args)
         # the script itself goes over, with that machine's own address for the agent
         tail = args[args.index("--") + 1:]
         self.assertEqual(tail[:3], ["bash", "-s", "t2"])
@@ -79,7 +79,7 @@ class RemoteRestart(unittest.TestCase):
 LOCAL_HC = r"""#!/usr/bin/env bash
 printf '%s\n' "$*" >>"$FAKE_DIR/calls"
 case $1 in
-  get) echo '{"address":"t2","cwd":"/tmp","labels":{"herdr.chat":"vmb/p7","herdr.role":"coordinator"}}' ;;
+  get) echo '{"address":"t2","cwd":"/tmp","labels":{"shepherdr.chat":"vmb/p7","shepherdr.role":"coordinator"}}' ;;
   run) printf '%s\n' "$@" >"$FAKE_DIR/run-args"; echo '{"address":"t9"}' ;;
   ls) echo '{"terminals":[]}' ;;
 esac
@@ -87,7 +87,7 @@ esac
 
 
 class ChatLabel(unittest.TestCase):
-    """The new agent's herdr.chat holds its pane as its own machine names it, never a window's "<machine>/<pane>"
+    """The new agent's shepherdr.chat holds its pane as its own machine names it, never a window's "<machine>/<pane>"
     (GitHub #761: another machine's window then misses the pane and ends the agent)."""
 
     def restart(self, env):
@@ -97,7 +97,7 @@ class ChatLabel(unittest.TestCase):
         with open(hc, "w") as f:
             f.write(LOCAL_HC)
         os.chmod(hc, 0o755)
-        e = {"PATH": f"{d}/bin:/usr/bin:/bin", "HOME": d, "HERDR_APP_HOME": d, "FAKE_DIR": d, "HERDR_RESTART_RESUME": "1", **env}
+        e = {"PATH": f"{d}/bin:/usr/bin:/bin", "HOME": d, "HERDR_APP_HOME": d, "FAKE_DIR": d, "SHEPHERDR_RESTART_RESUME": "1", **env}
         r = subprocess.run(["bash", SCRIPT, "t2", json.dumps(["claude", "--resume", "s1"])], env=e,
                            capture_output=True, text=True, timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -105,12 +105,12 @@ class ChatLabel(unittest.TestCase):
         return read(os.path.join(d, "run-args")).split("\n")
 
     def test_window_name_from_the_chat(self):
-        self.assertIn("herdr.chat=p7", self.restart({"HERDR_RESTART_CHAT": "vmb/p7"}))
+        self.assertIn("shepherdr.chat=p7", self.restart({"SHEPHERDR_RESTART_CHAT": "vmb/p7"}))
 
     def test_window_name_from_its_label(self):
         args = self.restart({})
-        self.assertIn("herdr.chat=p7", args)
-        self.assertNotIn("herdr.chat=vmb/p7", args)
+        self.assertIn("shepherdr.chat=p7", args)
+        self.assertNotIn("shepherdr.chat=vmb/p7", args)
 
 
 class NoTab(unittest.TestCase):
@@ -119,30 +119,36 @@ class NoTab(unittest.TestCase):
     stderr: all anyone saw was "It didn't restart". It restarts in the background under its space now, and a
     restart that can't says why, across machines too."""
 
-    def restart(self, labels, env=None, argv=("claude", "--resume", "s1")):
+    def restart(self, labels, env=None, argv=("claude", "--resume", "s1"), state="idle"):
         d = tempfile.mkdtemp()
         os.makedirs(os.path.join(d, "bin"))
         hc = os.path.join(d, "bin", "hc")
-        rec = json.dumps({"address": "t2", "cwd": "/tmp", "template": "assistant", "labels": labels})
+        rec = json.dumps({"address": "t2", "cwd": "/tmp", "template": "assistant", "labels": labels, "status": {"state": state}})
         with open(hc, "w") as f:
             f.write(LOCAL_HC.replace(LOCAL_HC.split("\n")[3], f"  get) echo '{rec}' ;;"))
         os.chmod(hc, 0o755)
-        e = {"PATH": f"{d}/bin:/usr/bin:/bin", "HOME": d, "HERDR_APP_HOME": d, "FAKE_DIR": d, "HERDR_RESTART_RESUME": "1", **(env or {})}
+        e = {"PATH": f"{d}/bin:/usr/bin:/bin", "HOME": d, "HERDR_APP_HOME": d, "FAKE_DIR": d, "SHEPHERDR_RESTART_RESUME": "1", **(env or {})}
         r = subprocess.run(["bash", SCRIPT, "t2", json.dumps(list(argv))], env=e, capture_output=True, text=True, timeout=30)
         p = os.path.join(d, "run-args")
         return r, (read(p).split("\n") if os.path.exists(p) else None)
 
     def test_a_space_alone_restarts_in_the_background(self):
-        r, args = self.restart({"herdr.space": "sp1", "herdr.coordinator.space": "sp1", "herdr.role": "coordinator"})
+        r, args = self.restart({"shepherdr.space": "sp1", "shepherdr.coordinator.space": "sp1", "shepherdr.role": "coordinator"})
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stdout.strip(), "t9")
         self.assertIn("--keep", args)
-        for label in ("herdr.space=sp1", "herdr.coordinator.space=sp1", "herdr.role=coordinator"):
+        for label in ("shepherdr.space=sp1", "shepherdr.coordinator.space=sp1", "shepherdr.role=coordinator"):
             self.assertIn(label, args)
-        self.assertFalse(any(a.startswith("herdr.tab=") for a in args), "no empty tab label")
+        self.assertFalse(any(a.startswith("shepherdr.tab=") for a in args), "no empty tab label")
+
+    def test_chat_picker_does_not_restart_a_busy_assistant(self):
+        r, args = self.restart({"shepherdr.space": "sp1"}, {"SHEPHERDR_RESTART_WHEN_IDLE": "1"}, state="working")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("Wait for this turn to finish", r.stderr)
+        self.assertIsNone(args)
 
     def test_nowhere_to_go_says_why(self):
-        r, args = self.restart({"herdr.role": "coordinator"})
+        r, args = self.restart({"shepherdr.role": "coordinator"})
         self.assertEqual(r.returncode, 1)
         self.assertIn("t2 has no space, tab or chat to restart into.", r.stderr)
         self.assertIsNone(args)
@@ -183,47 +189,130 @@ class Bash32(unittest.TestCase):
         return r, read(os.path.join(d, "run-args")).split("\n")
 
     def test_resume(self):
-        r, args = self.restart({"HERDR_RESTART_RESUME": "1"})
+        r, args = self.restart({"SHEPHERDR_RESTART_RESUME": "1"})
         self.assertNotIn("command not found", r.stderr)
-        self.assertEqual(args[args.index("herdr-clean") + 1:][:3], ["claude", "--model", "a b"])
+        self.assertEqual(args[args.index("shepherdr-clean") + 1:][:3], ["claude", "--model", "a b"])
 
     def test_handoff(self):
         r, args = self.restart({})
         self.assertNotIn("command not found", r.stderr)
-        self.assertIn("herdr.agent=claude", args)
+        self.assertIn("shepherdr.agent=claude", args)
 
 
-class Detach(unittest.TestCase):
-    """lib/coordinator.js's script() runs the helper scripts detached, also where there is no setsid (macOS, #736)."""
+BARE_HC = r"""#!/usr/bin/env bash
+case $1 in
+  get) echo '{"address":"t2","cwd":"/tmp","labels":{"shepherdr.space":"s1","shepherdr.tab":"t1"}}' ;;
+  run) printf '%s\n' "$@" >"$FAKE_DIR/run-args"
+       for a in "$@"; do f="$HOME/.config/herdr-core/templates/$a.md"; [ -f "$f" ] && cp "$f" "$FAKE_DIR/one.md"; done
+       echo '{"address":"t9","first_message":{"sent":true}}' ;;
+esac
+"""
 
-    def detach(self, with_setsid):
-        src = read(os.path.join(ROOT, "lib", "coordinator.js"))
-        m = re.search(r"^export const DETACH = '(.*)';$", src, re.M)
-        self.assertIsNotNone(m, "lib/coordinator.js exports DETACH, the shell line script() runs")
+
+class BarePath(unittest.TestCase):
+    """GitHub #1431: a herdr-core started outside a login shell (launchd, ssh) runs restart.sh, and every terminal it
+    starts, with only /usr/bin:/bin. hc and claude live in ~/.local/bin: the script finds hc there, and the new agent's
+    command finds claude where a fresh start does (core/clean-env.js AGENT_PATH)."""
+
+    def restart(self, env, mcp=None):
         d = tempfile.mkdtemp()
-        os.makedirs(os.path.join(d, "bin"))
-        for tool in ["bash", "nohup", "sleep"] + (["setsid"] if with_setsid else []):
-            os.symlink(shutil.which(tool), os.path.join(d, "bin", tool))
-        sh = os.path.join(d, "helper.sh")
-        with open(sh, "w") as f:
-            f.write('sleep 0.5; printf "%s\\n" "$@" >"$OUT"\n')
-        out = os.path.join(d, "out")
-        t = time.time()
-        r = subprocess.run(["bash", "-c", m.group(1), sh, "t2", "a b"], env={"PATH": f"{d}/bin", "HOME": d, "OUT": out},
-                           capture_output=True, text=True, timeout=30)
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        own = os.path.join(d, ".local", "bin")
+        os.makedirs(own)
+        os.makedirs(os.path.join(d, ".config", "herdr-core", "templates"))
+        tools = [("hc", BARE_HC), ("claude", "#!/bin/sh\necho \"claude ran $*\"\n")] + ([("shepherdr-mcp", mcp)] if mcp else [])
+        for name, body in tools:
+            with open(os.path.join(own, name), "w") as f:
+                f.write(body)
+            os.chmod(os.path.join(own, name), 0o755)
+        jq = shutil.which("jq")
+        os.symlink(jq, os.path.join(own, "jq"))   # wherever jq is, not on the bare PATH unless it's in /usr/bin
+        bare = {"PATH": "/usr/bin:/bin", "HOME": d}
+        r = subprocess.run(["bash", SCRIPT, "t2", json.dumps(["claude", "--model", "sonnet"])],
+                           env={**bare, "FAKE_DIR": d, **env}, capture_output=True, text=True, timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertLess(time.time() - t, 0.5, "it returns at once, the script running on")
-        for _ in range(50):
-            if os.path.exists(out) and read(out).endswith("\n"):
-                break
-            time.sleep(0.1)
-        self.assertEqual(read(out), "t2\na b\n")
+        self.assertEqual(r.stdout.strip(), "t9")
+        return d, bare, read(os.path.join(d, "run-args")).split("\n")
 
-    def test_with_setsid(self):
-        self.detach(True)
+    def test_resume(self):
+        d, bare, args = self.restart({"SHEPHERDR_RESTART_RESUME": "1"})
+        cmd = args[args.index("--") + 1:-1]
+        ran = subprocess.run(cmd, env=bare, capture_output=True, text=True, timeout=30)
+        self.assertEqual(ran.stdout.strip(), "claude ran --model sonnet", ran.stderr)
 
-    def test_without_setsid(self):
-        self.detach(False)
+    # MCP Apps: the restarted agent's MCP servers go behind shepherdr-mcp (its --wrap there), in the resume and the handoff
+    FAKE_WRAP = ("#!/bin/sh\n[ \"$1\" = --wrap ] || exit 2; shift 2\n"
+                 "a=$1; shift; printf \"%s --mcp-config '/x/a b.json'\" \"$a\"; for w; do printf \" %s\" \"$w\"; done; echo\n")
+
+    def test_resume_wraps_its_mcp_servers(self):
+        d, bare, args = self.restart({"SHEPHERDR_RESTART_RESUME": "1"}, mcp=self.FAKE_WRAP)
+        cmd = args[args.index("--") + 1:-1]
+        ran = subprocess.run(cmd, env=bare, capture_output=True, text=True, timeout=30)
+        self.assertEqual(ran.stdout.strip(), "claude ran --mcp-config /x/a b.json --model sonnet", ran.stderr)
+
+    def test_handoff_wraps_its_mcp_servers(self):
+        d, bare, _ = self.restart({}, mcp=self.FAKE_WRAP)
+        line = next(x for x in read(os.path.join(d, "one.md")).splitlines() if x.startswith("command: "))
+        ran = subprocess.run(["sh", "-c", line[len("command: "):]], env=bare, capture_output=True, text=True, timeout=30)
+        self.assertEqual(ran.stdout.strip(), "claude ran --mcp-config /x/a b.json --model sonnet", ran.stderr)
+
+    def test_a_failing_wrap_starts_it_as_it_was(self):
+        d, bare, _ = self.restart({}, mcp="#!/bin/sh\nexit 1\n")
+        line = next(x for x in read(os.path.join(d, "one.md")).splitlines() if x.startswith("command: "))
+        ran = subprocess.run(["sh", "-c", line[len("command: "):]], env=bare, capture_output=True, text=True, timeout=30)
+        self.assertEqual(ran.stdout.strip(), "claude ran --model sonnet", ran.stderr)
+
+    def test_same_wrap_as_a_fresh_start(self):
+        js = re.search(r"export const MCP_WRAP = `(.*)`;", read(os.path.join(ROOT, "core", "clean-env.js"))).group(1)
+        sh = re.search(r"^mcpwrap='(.*)'$", read(SCRIPT), re.M).group(1)
+        self.assertEqual(sh, js)
+
+    def test_same_path_as_a_fresh_start(self):
+        js = re.search(r"export const AGENT_PATH = `(.*)`;", read(os.path.join(ROOT, "core", "clean-env.js"))).group(1)
+        sh = re.search(r"^apath='(.*)'$", read(SCRIPT), re.M).group(1)
+        self.assertEqual(sh, js.replace("\\$", "$"))
+
+    def test_handoff(self):
+        d, bare, _ = self.restart({})
+        line = next(x for x in read(os.path.join(d, "one.md")).splitlines() if x.startswith("command: "))
+        ran = subprocess.run(["sh", "-c", line[len("command: "):]], env=bare, capture_output=True, text=True, timeout=30)
+        self.assertEqual(ran.stdout.strip(), "claude ran --model sonnet", ran.stderr)
+
+
+class Reset(unittest.TestCase):
+    """Reset (a space's menu, Agents.reset): the Assistant starts again with a new conversation and only its starting
+    instructions, the template's words, never a handoff from the old one (its screen or log); a plain restart that
+    can't resume still gets the handoff."""
+
+    def restart(self, env):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        os.makedirs(os.path.join(d, "bin"))
+        tpl = os.path.join(d, ".config", "herdr-core", "templates")
+        os.makedirs(tpl)
+        with open(os.path.join(tpl, "assistant.md"), "w") as f:
+            f.write("---\nname: assistant\ncommand: claude\n---\nYou are Shepherdr in this space.\n")
+        rec = json.dumps({"address": "t2", "cwd": "/tmp", "template": "assistant",
+                          "labels": {"shepherdr.space": "sp1", "shepherdr.coordinator.space": "sp1", "shepherdr.role": "coordinator"}})
+        with open(os.path.join(d, "bin", "hc"), "w") as f:
+            f.write(BARE_HC.replace(BARE_HC.split("\n")[2], f"  get) echo '{rec}' ;;"))
+        os.chmod(os.path.join(d, "bin", "hc"), 0o755)
+        e = {"PATH": f"{d}/bin:/usr/bin:/bin", "HOME": d, "HERDR_APP_HOME": d, "FAKE_DIR": d, **env}
+        r = subprocess.run(["bash", SCRIPT, "t2", json.dumps(["claude", "--model", "sonnet"])], env=e, capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.strip(), "t9")
+        one = read(os.path.join(d, "one.md"))
+        return one[one.index("\n---\n") + 5:], d
+
+    def test_reset_gets_only_its_instructions(self):
+        body, d = self.restart({"SHEPHERDR_RESTART_FRESH": "1"})
+        self.assertEqual(body.strip(), "You are Shepherdr in this space.")
+        self.assertFalse(os.path.exists(os.path.join(d, "data", "coordinator", "handoff")), "no screen kept for a reset")
+        self.assertTrue(any(a.startswith("shepherdr-reset-") for a in read(os.path.join(d, "run-args")).split("\n")), "its chat says New session")
+
+    def test_a_restart_still_hands_over(self):
+        body, _ = self.restart({})
+        self.assertTrue(body.startswith("You are Shepherdr in this space.\n\nYou are taking over this tab"), body)
 
 
 if __name__ == "__main__":

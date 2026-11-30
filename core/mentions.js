@@ -1,17 +1,17 @@
 // #-mentions of spaces in a chat, the window's and the web app's: typing "#" lists the spaces the machine that runs this
-// chat's agent can reach (herdr-task's reach map, the same one `herdr-task assistants` and `tell-assistant` follow:
+// chat's agent can reach (shepherdr-task's reach map, the same one `shepherdr-task assistants` and `tell-assistant` follow:
 // the herdr-core links the person added, one way as each machine sees it), and a picked one goes to the agent as
-// `[#shop](space:vm-demo/sp1)`: its name, then the target `herdr-task tell-assistant` takes (the route from the agent's
+// `[#shop](space:vm-demo/sp1)`: its name, then the target `shepherdr-task tell-assistant` takes (the route from the agent's
 // machine, then the space's id; a space on the agent's own machine is just its id). Rows show it as a chip; a space the
 // agent can't reach (or the viewer doesn't see) shows locked, like Slack's private channel links.
 // Shared core: the source is core/mentions.js; bin/sync-shared copies it into the mods in lib/COPIES.
 
-// Where each machine's herdr-task keeps its reach map (refreshed by its scheduler every 5 minutes).
+// Where each machine's shepherdr-task keeps its reach map (refreshed by its scheduler every 5 minutes).
 import { SH } from "./paths.js";
-export const REACH_FILE = SH + 'cat "${HERDR_TASK_STORE:-$SHEP_TASKS}/.reach.json" 2>/dev/null';
+export const REACH_FILE = SH + 'cat "${SHEPHERDR_TASK_STORE:-$SHEP_TASKS}/.reach.json" 2>/dev/null';
 
 // Every machine in a reach map once, nearest first, with the route that reaches it from the map's start (as
-// herdr_task/machines.py nodes(): herdr-core links before ssh).
+// shepherdr_task/machines.py nodes(): herdr-core links before ssh).
 export function nodes(graph) {
   const out = [], seen = new Set();
   let level = graph ? [[graph, []]] : [];
@@ -37,7 +37,7 @@ export function nodes(graph) {
 // sidebar's list): a machine whose herdr-core document the map read as empty still lists its spaces. A space with no
 // name of its own is named as Herdr names it (SHEP-185): "Home" in its machine's home folder, else its folder's name.
 export function reachable(graph, known = []) {
-  const out = [], seen = new Set();
+  const out = [], roots = [], seen = new Set();
   for (const { node, route } of nodes(graph)) {
     const r = route.join(">");
     const name = node.core?.name || route[route.length - 1] || node.host || "";
@@ -45,15 +45,19 @@ export function reachable(graph, known = []) {
     const own = (node.spaces ?? []).filter((s) => s?.id && !s.machine);
     const called = [name, route[route.length - 1]].filter(Boolean);  // the machine's core name, or the name its link gave
     const mine = known.filter((k) => k?.id && (route.length ? called.includes(k.machine) : !k.machine || called.includes(k.machine)));
+    const every = node.everything ?? mine.find((s) => s.everything)?.id;
     for (const s of [...own, ...mine]) {
-      if (!s?.id || seen.has(s.id)) continue;
-      seen.add(s.id);
+      if (!s?.id) continue;
+      const root = s.id === every;
+      const target = targetOf(r, s.id);
+      if (root ? roots.some((x) => x.target === target) : seen.has(s.id)) continue;
+      if (!root) seen.add(s.id);
       const emoji = s.icon || s.emoji;
-      out.push({ id: s.id, name: spaceName(s, node.home), route: r, machine: name, target: targetOf(r, s.id),
+      (root ? roots : out).push({ id: s.id, name: root ? "Everything" : spaceName(s, node.home), route: r, machine: name, target,
         ...(emoji ? { emoji } : {}), assistant: live.has(s.id) || !!s.assistant });
     }
   }
-  return out;
+  return [...roots, ...out];
 }
 
 // A space's name as the window shows it: its own, else Herdr's name for an unnamed one (its folder's, "Home" at home).
@@ -99,7 +103,7 @@ export function expand(text, picked) {
   });
 }
 
-// Spaces as [#name](space:target), tasks as [@REF](task:target) (taskTarget()).
+// Spaces as [#name](space:target), tasks as [@its title](task:target) (taskTarget(); an older one's words were its key).
 const RE = /\[([#@])([^\]\n]{1,80})\]\((space|task):([^)\s]+)\)/g;
 
 // A message's words and the mentions in it: [{ text } | { mention: { name, target, id, route } } | { task: { ref, target,
@@ -110,7 +114,7 @@ export function split(text) {
   for (const m of s.matchAll(RE)) {
     if ((m[1] === "#") !== (m[3] === "space")) continue;
     if (m.index > at) out.push({ text: s.slice(at, m.index) });
-    out.push(m[3] === "space" ? { mention: parse(m[2], m[4]) } : { task: parseTask(m[4]) });
+    out.push(m[3] === "space" ? { mention: parse(m[2], m[4]) } : { task: parseTask(m[4], m[2]) });
     at = m.index + m[0].length;
   }
   if (at < s.length) out.push({ text: s.slice(at) });
@@ -137,7 +141,7 @@ export function plain(text, reach, machineOf, titleOf) {
     if (p.text !== undefined) return p.text;
     if (p.task) {
       const title = titleOf?.(p.task), where = p.task.route.split(">").pop();
-      return "`@" + p.task.ref + (title ? ` · ${short(title)}` : "") + (where ? ` · ${where}` : "") + "`";
+      return "`@" + short(title || p.task.name || p.task.ref) + (where ? ` · ${where}` : "") + "`";
     }
     const m = p.mention, ok = !reach || reach.has(m.id);
     const where = machineOf?.(m) || m.route.split(">").pop() || "";
@@ -149,7 +153,7 @@ export function plain(text, reach, machineOf, titleOf) {
 // "@" lists the tasks in the spaces this chat's agent reaches (the same reach map: a task is reachable when its space
 // is), and a picked one goes to the agent as `[@SHEP-4](task:vm-demo/SHEP-4?folder=~/dev/shop)`: the route from the
 // agent's machine ("" here, "laptop>vm-x" through a hop), then its ID, then the folder whose tasks it is, which
-// `herdr-task show SHEP-4 --folder <folder>` takes (`herdr-task --on vm-demo show ...` on another machine). A task in the
+// `shepherdr-task show SHEP-4 --folder <folder>` takes (`shepherdr-task --on vm-demo show ...` on another machine). A task in the
 // chat's own space leaves the folder out: `[@SHEP-4](task:SHEP-4)`. "@" and not "#": # is spaces, and a task is its
 // agent, like mentioning a person. Agent CLIs' own @file pickers never see it: hc send pastes the words.
 
@@ -166,14 +170,16 @@ const enc = (folder) => String(folder).split("/").map(encodeURIComponent).join("
 export const taskTarget = ({ route = "", ref, folder = "" }) => `${route ? `${route}/` : ""}${ref}${folder ? `?folder=${enc(folder)}` : ""}`;
 
 // What a picked task puts in the message.
-export const taskToken = (t) => `[@${t.ref}](task:${taskTarget(t)})`;
+// SHEP-322: its words are the task's title (what the person reads); its key rides in the target only.
+const label = (t) => String(t.title ?? "").replace(/[[\]\n\r]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80).trim() || t.ref;
+export const taskToken = (t) => `[@${label(t)}](task:${taskTarget(t)})`;
 
-export function parseTask(target) {
+export function parseTask(target, name = "") {
   const q = target.indexOf("?folder="), head = q < 0 ? target : target.slice(0, q);
   let folder = q < 0 ? "" : target.slice(q + 8);
   try { folder = decodeURIComponent(folder); } catch {}
   const i = head.lastIndexOf("/");
-  return { ref: i < 0 ? head : head.slice(i + 1), target, route: i < 0 ? "" : head.slice(0, i), folder };
+  return { ref: i < 0 ? head : head.slice(i + 1), target, route: i < 0 ? "" : head.slice(0, i), folder, ...(name ? { name } : {}) };
 }
 
 // The box with the "@word" being typed swapped for a picked task's short form ("@SHEP-4 "); its token goes in at send.

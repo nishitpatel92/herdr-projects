@@ -15,9 +15,10 @@ import * as V from "../core/voice.js";
 import { secretBin } from "./secrets.ts";
 import { voiceTool, lookHere, shown, type Ack, type Nav, type VoiceIO, type Where } from "./voice-tools.ts";
 import { hearing, type HearIO } from "./voice-hear.ts";
+import { spawn } from "./spawn.ts";
 export type { ChatView } from "./voice-hear.ts";
 
-const { API, opening, whereLine, envLines, apiError, voiceKey, ensureAgent, agentFile, toolWords, turnGate, hangUpGuard, closeWords, HUNG_UP, REFUSED } = V as any;
+const { API, opening, whereLine, envLines, apiError, voiceKey, ensureAgent, agentFile, turnGate, hangUpGuard, closeWords, HUNG_UP, REFUSED } = V as any;
 const secretsDir = () => join(appHome(), "secrets");
 
 const envFile = (file: string): Record<string, string> => { try { return envLines(readFileSync(file, "utf8")); } catch { return {}; } };
@@ -28,7 +29,7 @@ export function keyFor(hub: Pick<Hub, "call">) {
   return voiceKey({
     oldFile: () => envFile(join(secretsDir(), "elevenlabs.env")).ELEVENLABS_API_KEY || "",
     where: async () => {
-      const p = Bun.spawn([secretBin(), "where", "--json"], { stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+      const p = spawn([secretBin(), "where", "--json"], { stdin: "ignore", stdout: "pipe", stderr: "ignore" });
       const out = await new Response(p.stdout).text();
       return (await p.exited) === 0 ? JSON.parse(out) : null;
     },
@@ -75,6 +76,13 @@ export function callToResume(id: string, who: string) {
   const c = calls.get(id);
   return c && c.who === who ? c.call : null;
 }
+/** SHEP-251: Shepherdr Wake takes the call of device `from`'s page as the phone locks (POST /api/voice/handoff): that
+ *  page is told it was handed on and let go, and the call holds for Wake to come back to it by its id. Null: that
+ *  device has no page on a call. */
+export function handOff(from: string, who: string) {
+  for (const [id, c] of calls) if (c.who === who && c.call.handOff(from)) return id;
+  return null;
+}
 /** the words the voice agent gets when the page is back: say so, and say again what was cut */
 export const backLine = (secs: number) => ({ type: "user_message",
   text: `[Update] The person's phone lost the call's connection for about ${Math.max(1, Math.round(secs))} s and is back now: they heard nothing of what you said meanwhile. Say you're back in a few words, then repeat briefly anything they missed.` });
@@ -104,6 +112,8 @@ export type CallDeps = {
   holdMs?: number;
   /** who called (a page comes back only as them) */
   who?: string;
+  /** the tailnet device the page is on (a handoff to Shepherdr Wake finds the call by it, SHEP-251) */
+  from?: string | null;
 };
 
 /** The voice agent's socket: a signed address for the "Herdr chat" agent of the person's key. */
@@ -120,7 +130,9 @@ async function dialElevenLabs(hub: Hub) {
 /** The page's "where" message, checked: what it shows now. */
 export function pageWhere(m: any): Partial<Where> {
   const s = (v: unknown, n = 200) => (typeof v === "string" && v.length <= n ? v : null);
-  return { device: s(m.device, 20), place: s(m.place), task: s(m.task), tab: s(m.tab, 40), artifact: s(m.artifact), settings: m.settings === true, ...(typeof m.full === "boolean" ? { full: m.full } : {}) };
+  return { device: s(m.device, 20), place: s(m.place), task: s(m.task), tab: s(m.tab, 40), artifact: s(m.artifact), version: Number.isInteger(m.version) && m.version > 0 ? m.version : null, settings: m.settings === true, ...(typeof m.full === "boolean" ? { full: m.full } : {}),
+    // SHEP-251: Shepherdr Wake's call says whether the phone is locked and its screen on
+    ...(typeof m.locked === "boolean" ? { locked: m.locked } : {}), ...(typeof m.screen === "boolean" ? { screen: m.screen } : {}) };
 }
 
 /** One call: the page's audio to the voice agent and back. message(): a frame from the page; end(): the page went. */
@@ -128,6 +140,8 @@ export function voiceCall(hub: Hub, deps: CallDeps, first: Page) {
   const { io } = deps;
   // the page on the call now; none while its socket is down and the call holds for it (SHEP-102)
   let page: Page | null = first, gone = 0, hold: ReturnType<typeof setTimeout> | null = null;
+  // the device the page on the call is on (SHEP-251)
+  let device = deps.from ?? null;
   const id = crypto.randomUUID();
   // an open goes to this very page (the socket that started the call: that phone, that browser tab) and counts only
   // once the page says it shows it ({ type: "navved", id, ok, why, where })
@@ -153,7 +167,6 @@ export function voiceCall(hub: Hub, deps: CallDeps, first: Page) {
   const tell = (m: object) => { try { page?.send(JSON.stringify(m)); } catch {} };
   const toVoice = (m: object) => { if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m)); };
   const here = () => { const s = io.snap(); return s ? lookHere(s, where) : ""; };
-  let doing = "";
   let said = "", saying: ReturnType<typeof setTimeout> | null = null;
   const end = (why: string | null = null) => {
     if (ended) return;
@@ -208,15 +221,15 @@ export function voiceCall(hub: Hub, deps: CallDeps, first: Page) {
         if (!/pcm_16000/.test(meta.agent_output_audio_format ?? "pcm_16000")) return end("The voice agent speaks in a format the page can't play.");
         tell({ type: "state", state: "listening" });
       }
-      else if (m.type === "user_transcript") { turn.seen("user_transcript"); guard.seen("user_transcript"); tell({ type: "state", state: "thinking" }); }
+      else if (m.type === "user_transcript") {
+        // SHEP-326: only the state goes to the page, never the words: a call shows no text
+        turn.seen("user_transcript"); guard.seen("user_transcript"); tell({ type: "state", state: "thinking" });
+      }
       else if (m.type === "agent_response") {
         turn.seen("agent_response");
         guard.seen("agent_response", m.agent_response_event?.agent_response);
         // a word before a tool ("On it."): the call is still working on it
-        tell(busy ? { type: "state", state: "working", doing } : { type: "state", state: "listening" });
-        // what it said, for the call card (SHEP-105: the last thing the voice said)
-        const text = m.agent_response_event?.agent_response;
-        if (typeof text === "string" && text.trim()) tell({ type: "said", text: text.trim().slice(0, 300) });
+        tell(busy ? { type: "state", state: "working" } : { type: "state", state: "listening" });
       }
       else if (m.type === "audio" && typeof m.audio_event?.audio_base_64 === "string") {
         const pcm = Buffer.from(m.audio_event.audio_base_64, "base64");
@@ -233,10 +246,8 @@ export function voiceCall(hub: Hub, deps: CallDeps, first: Page) {
           if (may) hangUp();
           return;
         }
-        // SHEP-113: the call shows what it is doing, in plain words ("Working: checking tasks")
-        doing = toolWords(String(c.tool_name ?? ""), c.parameters ?? {});
         turn.seen("client_tool_call");
-        tell({ type: "state", state: "working", doing });
+        tell({ type: "state", state: "working" });
         busy++;
         const asked = Date.now();
         try {
@@ -273,13 +284,26 @@ export function voiceCall(hub: Hub, deps: CallDeps, first: Page) {
       gone = Date.now();
       hold = setTimeout(() => end(), deps.holdMs ?? HOLD_MS);
     },
-    /** the page came back (its socket again, with the call's id): it gets the call where it is, the agent says so */
-    attach(to: Page) {
+    /** SHEP-251: the page on device `from` hands the call on (to Shepherdr Wake, the phone locking): it is told
+     *  { type: "handed" } (it stops without ending the call) and let go as a dropped socket is, so the call holds */
+    handOff(from: string) {
+      if (ended || !page || !from || device !== from) return false;
+      const old = page;
+      tell({ type: "handed" });
+      call.detach(old);
+      try { old.close(); } catch {}
+      return true;
+    },
+    /** the page came back (its socket again, with the call's id): it gets the call where it is, the agent says so.
+     *  One still on the call (Shepherdr Wake, or the page when Wake comes back) is told it was handed on first, so the
+     *  two never fight over the call (SHEP-251). */
+    attach(to: Page, from: string | null = null) {
       if (ended) return false;
       if (hold) { clearTimeout(hold); hold = null; }
       const old = page;
       page = to;
-      if (old && old !== to) try { old.close(); } catch {}
+      device = from ?? device;
+      if (old && old !== to) { try { old.send(JSON.stringify({ type: "handed" })); } catch {} try { old.close(); } catch {} }
       tell({ type: "resumed", id });
       if (gone) { toVoice(backLine((Date.now() - gone) / 1000)); gone = 0; }
       return true;

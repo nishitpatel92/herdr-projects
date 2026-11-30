@@ -122,12 +122,85 @@ test("macOS: the caller's side of the exact connection, from netstat -anv (Tails
   expect(darwinPids(56080, 7788, forged)).toEqual([4242]);
 });
 
+test("macOS 15: netstat -anv prints a plain pid column, no process:pid (GitHub #1113)", async () => {
+  const { darwinPids } = await import("./peer.ts");
+  const text = [
+    "Active Internet connections (including servers)",
+    "Proto Recv-Q Send-Q  Local Address          Foreign Address        (state)          rxbytes      txbytes  rhiwat  shiwat    pid   epid state  options           gencnt    flags   flags1 usscnt rtncnt fltrs",
+    "tcp4       0      0  127.0.0.1.7788         127.0.0.1.56078        ESTABLISHED         4440          976  406272  146988  87948      0 00102 00000004 000000000eb4b4f2 00000080 04000800      1      0 000001",
+    "tcp4       0      0  127.0.0.1.56078        127.0.0.1.7788         ESTABLISHED         2160         2116  407552  146988   3083      0 00182 00000008 000000000eb4b4f3 00000080 04000800      2      0 000000",
+    "tcp4       0      0  127.0.0.1.56079        127.0.0.1.7788         TIME_WAIT           2160         2116  407552  146988   4000      0 00182 00000008 000000000eb4b4f4 00000080 04000800      2      0 000000",
+    "tcp4       0      0  *.7788                 *.*                    LISTEN                 0            0  131072  131072  87948      0 00100 00000006 000000000eb4b4f0 00000000 00000800      1      0 000001",
+  ].join("\n");
+  expect(darwinPids(56078, 7788, text)).toEqual([3083]);
+  expect(darwinPids(56079, 7788, text)).toEqual([]);
+  // older still: no rxbytes/txbytes columns
+  const old = [
+    "Proto Recv-Q Send-Q  Local Address          Foreign Address        (state)     rhiwat shiwat    pid   epid  state    options",
+    "tcp4       0      0  127.0.0.1.56078        127.0.0.1.7788         ESTABLISHED 407552 146988   3083      0 0x0182 0x00000008",
+  ].join("\n");
+  expect(darwinPids(56078, 7788, old)).toEqual([3083]);
+});
+
 test("macOS: netstat giving no socket table is said in the refusal, not a bare 'not from Tailscale' (GitHub #777)", async () => {
   const { netstatProblem } = await import("./peer.ts");
   expect(netstatProblem("Active Internet connections (including servers)\nProto Recv-Q", 0, "")).toBe(null);
   expect(netstatProblem("", 0, "")).toBe("netstat gave no socket table here (exit 0, no output)");
   expect(netstatProblem("", 1, "netstat: sysctl: net.inet.tcp.pcblist_n: Operation not permitted\n")).toContain("Operation not permitted");
   expect(netstatProblem("", null, "")).toContain("didn't run");
+});
+
+describe("macOS 27, no netstat table: lsof and ps (GitHub #777)", () => {
+  // recorded: lsof -nP -iTCP@127.0.0.1:<caller> -sTCP:ESTABLISHED -Fpun, as the service's user
+  const ours = "p87948\nu501\nf7\nn127.0.0.1:7788->127.0.0.1:56078\n";
+  const mine = "p3083\nu501\nf12\nn127.0.0.1:56078->127.0.0.1:7788\n";
+  const ps = (...uids: number[]) => uids.map((u) => `  ${u}`).join("\n") + "\n";
+  const runner = (lsof: string[], psOut: string, named: boolean) => (argv: string[]) => {
+    if (!argv[0].endsWith("ps")) return lsof.shift() ?? "";
+    expect(argv.slice(1)).toEqual(named ? ["-axo", "uid=", "-o", "user="] : ["-axo", "uid="]);
+    return psOut;
+  };
+  const peer = async (lsof: string[], psOut: string, ignored?: readonly string[]) =>
+    (await import("./peer.ts")).lsofPeer(56078, 7788, runner(lsof, psOut, !!ignored?.length), 501, 87948, ignored);
+  const serviceAccount = "  0 root\n  501 owner\n  503 mfe\n";
+
+  test("reads lsof -F: pid, uid and each socket", async () => {
+    const { lsofSockets } = await import("./peer.ts");
+    expect(lsofSockets(ours + mine)).toEqual([[87948, 501, "127.0.0.1:7788->127.0.0.1:56078"], [3083, 501, "127.0.0.1:56078->127.0.0.1:7788"]]);
+  });
+  test("the caller's side held by the owner: trusted", async () => expect(await peer([ours + mine], ps(0, 501))).toBe("owner"));
+  test("held by another user lsof can see (as root would): refused", async () =>
+    expect(await peer([ours + mine.replace("u501", "u502")], ps(0, 501))).toBe(null));
+  test("hidden from lsof (root: Tailscale's extension) with no other person here: trusted", async () =>
+    expect(await peer([ours, ours], ps(0, 0, 88, 501, 501, 4294967294))).toBe("system"));
+  test("hidden, but another person has processes on this Mac: refused", async () => {
+    expect(await peer([ours, ours], ps(0, 501, 502))).toBe(null);
+  });
+  test("a service account with a login UID blocks a hidden caller by default", async () =>
+    expect(await peer([ours, ours], ps(0, 501, 503))).toBe(null));
+  test("the owner's named service account no longer blocks a hidden caller", async () =>
+    expect(await peer([ours, ours], serviceAccount, ["mfe"])).toBe("system"));
+  test("an unlisted account, missing name, or similar name still blocks a hidden caller", async () => {
+    expect(await peer([ours, ours], serviceAccount + "  504 someone\n", ["mfe"])).toBe(null);
+    expect(await peer([ours, ours], "  501 owner\n  503\n", ["mfe"])).toBe(null);
+    expect(await peer([ours, ours], serviceAccount, ["mf"])).toBe(null);
+  });
+  test("the list applies only when lsof can't see the caller", async () =>
+    expect(await peer([ours + mine.replace("u501", "u503")], serviceAccount, ["mfe"])).toBe(null));
+  test("lsof can't see the service's own side: refused", async () => expect(await peer(["", ""], ps(0, 501))).toBe(null));
+  test("ps lists nobody (not even us): refused", async () => expect(await peer([ours, ours], "")).toBe(null));
+  test("the connection went away while ps looked: refused", async () => expect(await peer([ours, ""], ps(0, 501))).toBe(null));
+  test.skipIf(!["/usr/sbin/lsof", "/usr/bin/lsof", "/bin/lsof"].some((f) => require("node:fs").existsSync(f)))("a real lsof sees the owner's own connection", async () => {
+    const { lsofPeer } = await import("./peer.ts");
+    const exec = (argv: string[]) => Bun.spawnSync(argv, { stdout: "pipe", stderr: "ignore" }).stdout.toString();
+    let seen: string | null = "unset";
+    const srv = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(req, s) {
+      seen = lsofPeer(s.requestIP(req)!.port, srv.port!, exec, process.getuid!(), process.pid);
+      return new Response("ok");
+    } });
+    try { await (await fetch(`http://127.0.0.1:${srv.port}/`)).text(); } finally { srv.stop(true); }
+    expect(seen).toBe("owner");
+  });
 });
 
 describe("health's id only to this machine's callers (GitHub #635)", () => {

@@ -1,0 +1,5 @@
+/* Fork (FORK.md): a space's live tasks in the list, one step in from their space (two under a group's space), quieter */
+.side .stask,.drawer .stask{padding-left:24px;color:var(--muted)}
+.side .stask.sub2,.drawer .stask.sub2{padding-left:44px}
+.stask[aria-current="true"]{color:var(--fg)}
+.stask>.tring{flex:none}.stask>.tring>.i{width:16px;height:16px}

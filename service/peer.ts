@@ -2,11 +2,16 @@
 // tailscaled (root) or by this machine's owner: another user on the machine could reach 127.0.0.1 and send the
 // header itself. Linux reads the kernel's socket table; macOS asks netstat and ps. Only the exact connection counts (caller
 // 127.0.0.1:<port> to the service's 127.0.0.1:<service>, established); none, or more than one owner: not believed.
+// macOS 27 gives a service no netstat table (GitHub #777): then lsof (lsofPeer). Tailscale itself can't vouch: its
+// headers (Tailscale-User-Login, X-Forwarded-For) are plain text anyone here can send, and `tailscale whois` doesn't know
+// serve's own 127.0.0.1 port ("peer not found", checked on 1.104).
 import { existsSync, readFileSync } from "node:fs";
+import { spawnSync } from "./spawn.ts";
 
 const ME = process.getuid?.() ?? -1;
 const NETSTAT = ["/usr/sbin/netstat", "/usr/bin/netstat"].find((p) => existsSync(p)) ?? "netstat";
 const PS = ["/bin/ps", "/usr/bin/ps"].find((p) => existsSync(p)) ?? "ps";
+const LSOF = ["/usr/sbin/lsof", "/usr/bin/lsof", "/bin/lsof"].find((p) => existsSync(p)) ?? "lsof";
 const LOOP4 = "0100007F";                              // 127.0.0.1 as /proc/net/tcp writes it
 const LOOP6 = "0000000000000000FFFF00000100007F";      // ::ffff:127.0.0.1 in tcp6
 const hex = (n: number) => n.toString(16).toUpperCase().padStart(4, "0");
@@ -30,9 +35,10 @@ export function peerUid(port: number, service: number): number | null {
     // process of every socket (process:pid), and ps says whose it is. Both in /usr/sbin and /bin, which launchd's PATH
     // for the service may lack; neither answering: not believed.
     const pids = darwinPids(port, service);
+    if (peerProblem) return null; // no table: trustedPeer asks lsof
     for (const pid of pids) {
       let out = "";
-      try { out = Bun.spawnSync([PS, "-o", "uid=", "-p", String(pid)], { stdout: "pipe", stderr: "ignore" }).stdout.toString().trim(); } catch {}
+      try { out = spawnSync([PS, "-o", "uid=", "-p", String(pid)], { stdout: "pipe", stderr: "ignore" }).stdout.toString().trim(); } catch {}
       if (/^\d+$/.test(out)) uids.add(Number(out));
     }
     // the same process still holds it after ps answered (not one gone and its pid given to another)
@@ -42,21 +48,29 @@ export function peerUid(port: number, service: number): number | null {
 }
 
 /** macOS: the pids holding the caller's side, 127.0.0.1.<port> -> 127.0.0.1.<service>, established (netstat -anv's
- *  process:pid column, after the state). */
+ *  process:pid column, after the state; macOS 15 and older print a plain pid column instead: GitHub #1113). */
 export function darwinPids(port: number, service: number, text?: string): number[] {
   let out = text ?? "";
   if (text === undefined) {
     let code: number | null = null, err = "";
     try {
-      const r = Bun.spawnSync([NETSTAT, "-anv", "-p", "tcp"], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+      const r = spawnSync([NETSTAT, "-anv", "-p", "tcp"], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
       out = r.stdout.toString(); code = r.exitCode; err = r.stderr.toString();
     } catch (e) { err = (e as Error).message; }
     peerProblem = netstatProblem(out, code, err);
   }
   const pids: number[] = [];
+  // The header names the columns: "Local Address" and "Foreign Address" are one column each. Only a header without
+  // process:pid (macOS 15 and older: "... shiwat    pid   epid state ...") gives a plain pid column to read.
+  const head = out.split("\n").find((l) => /^\s*Proto\s/.test(l))?.replace(/(Local|Foreign) Address/g, "$1-Address").trim().split(/\s+/) ?? [];
+  const pidCol = head.some((x) => x.includes(":")) ? -1 : head.indexOf("pid");
   for (const line of out.split("\n")) {
     const f = line.trim().split(/\s+/);
     if (f[3] !== `127.0.0.1.${port}` || f[4] !== `127.0.0.1.${service}` || f[5] !== "ESTABLISHED") continue;
+    if (pidCol > 5) {
+      if (f.length > pidCol && /^\d+$/.test(f[pidCol])) pids.push(Number(f[pidCol]));
+      continue;
+    }
     // the pid netstat appends to the process name: the last "<name>:<pid>" token, with only its own fixed columns
     // (state, options, counts: hex, no colon) after it. A name can hold spaces and colons of its own, never after that.
     const at = f.map((x) => /:\d+$/.test(x)).lastIndexOf(true);
@@ -74,11 +88,68 @@ export function netstatProblem(out: string, code: number | null, err: string): s
   return `netstat gave no socket table here (${why})`;
 }
 /** The 403's words: "not from Tailscale", with why when this Mac couldn't look. */
-export const refusedWhy = (why: string) => (why === "not from Tailscale" && peerProblem ? `${why}: can't see who connected: ${peerProblem}` : why);
+export const refusedWhy = (why: string) =>
+  (why === "not from Tailscale" && peerProblem ? `${why}: can't see who connected: ${peerProblem}${lsofProblem ? `; ${lsofProblem}` : ""}` : why);
+/** Why the lsof way didn't vouch either, or null. */
+export let lsofProblem: string | null = null;
 
 /** Tailscale (root) or the owner. */
-export const trustedPeer = (port: number | undefined, service: number) => {
+export const trustedPeer = (port: number | undefined, service: number, ignoreAccounts?: () => readonly string[]) => {
   if (!port) return false;
   const uid = peerUid(port, service);
-  return uid === 0 || (uid !== null && uid === ME);
+  if (uid === 0 || (uid !== null && uid === ME)) return true;
+  return process.platform === "darwin" && peerProblem !== null &&
+    lsofPeer(port, service, run, ME, process.pid, ignoreAccounts?.()) !== null;
 };
+
+const run = (argv: string[]) => {
+  try { return spawnSync(argv, { stdin: "ignore", stdout: "pipe", stderr: "ignore" }).stdout.toString(); } catch { return ""; }
+};
+
+/** lsof -F's sockets: [pid, uid, "local->remote"] for each socket line. */
+export function lsofSockets(text: string): [number, number, string][] {
+  const out: [number, number, string][] = [];
+  let pid = -1, uid = -1;
+  for (const l of text.split("\n")) {
+    if (l[0] === "p") { pid = Number(l.slice(1)); uid = -1; }
+    else if (l[0] === "u") uid = Number(l.slice(1));
+    else if (l[0] === "n" && pid > 0) out.push([pid, uid, l.slice(1)]);
+  }
+  return out;
+}
+
+/** macOS without a netstat table (GitHub #777): who holds the caller's side, by lsof. lsof sees every socket of this
+ *  user and none of another's (root's, another person's), and always this service's own side of the connection:
+ *  - the caller's side seen: the owner's ("owner", the uid lsof gives must be the owner's);
+ *  - not seen: another account holds it. Tailscale's extension runs as root; it counts as Tailscale only when no
+ *    other login account (501 and up) has a process on this Mac, apart from explicitly ignored service accounts.
+ *    The connection must still be up after ps looked, so the holder was alive while ps listed it ("system").
+ *  lsof not seeing the service's own side means it can't look here: null, as for anything else. */
+export function lsofPeer(port: number, service: number, exec: (argv: string[]) => string,
+  me = ME, self = process.pid, ignoreAccounts: readonly string[] = []): "owner" | "system" | null {
+  const look = () => {
+    const socks = lsofSockets(exec([LSOF, "-nP", `-iTCP@127.0.0.1:${port}`, "-sTCP:ESTABLISHED", "-Fpun"]));
+    const ours = socks.some(([pid, , n]) => pid === self && n === `127.0.0.1:${service}->127.0.0.1:${port}`);
+    const callers = socks.filter(([, , n]) => n === `127.0.0.1:${port}->127.0.0.1:${service}`).map(([, uid]) => uid);
+    return { ours, callers };
+  };
+  const say = (why: string | null) => ((lsofProblem = why), null);
+  const first = look();
+  if (!first.ours) return say("lsof didn't see the connection either");
+  if (first.callers.length) return first.callers.every((u) => u === me) ? ((lsofProblem = null), "owner") : say("another user opened it");
+  const ps = exec([PS, "-axo", "uid=", ...(ignoreAccounts.length ? ["-o", "user="] : [])]);
+  const processes = ps.split("\n").map((line) => line.trim()).filter(Boolean).map((line) => {
+    const [, uid, name = ""] = /^(\d+)(?:[ \t]+(.+))?$/.exec(line) ?? [];
+    return { uid: Number(uid), name };
+  });
+  if (processes.some(({ uid }) => !Number.isInteger(uid)) || !processes.some(({ uid }) => uid === me)) {
+    return say("ps gave no process list");
+  }
+  if (processes.some(({ uid, name }) => uid >= 501 && uid < 2 ** 31 && uid !== me && !ignoreAccounts.includes(name))) {
+    return say("another person has processes on this Mac, so a hidden caller could be theirs");
+  }
+  const again = look();
+  if (!again.ours || again.callers.length) return say("the connection changed while looking");
+  lsofProblem = null;
+  return "system";
+}

@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gate, type Gate, type Pass } from "./auth.ts";
+import { Artifacts, pageKey } from "./artifacts.ts";
 import { Devices } from "./devices.ts";
 import { COOKIE, Proxy, everyInterface, parseConf, proxyOrigin, pushOrigin, readConf, useProxy } from "./proxy.ts";
 
@@ -256,5 +257,57 @@ describe("the link and push alerts follow the listener", () => {
       expect((p as any).retry).not.toBeNull();
     } finally { console.error = was; p.stop(); }
     expect((p as any).retry).toBeNull();
+  });
+});
+
+describe("3.2's gate rules, followed through the proxy", () => {
+  test("the glance feed and the chat's GETs are checked as writes (origin and x-shepherdr), as gate() asks", async () => {
+    const { send, req, paired, seen } = setup();
+    const { cookie } = paired();
+    for (const path of ["/shepherdr/api/glance?native=1", "/shepherdr/api/chat?key=x"]) {
+      expect((await send(req(path, { headers: withCookie(cookie) })))?.status).toBe(403);
+      expect((await send(req(path, { headers: withCookie(cookie, { origin: ORIGIN }) })))?.status).toBe(403);
+      expect(await (await send(req(path, { headers: withCookie(cookie, { origin: ORIGIN, "x-shepherdr": "1" }) })))?.text()).toBe("app");
+    }
+    expect(seen).toHaveLength(2);
+  });
+  test("the screen and desktop sockets need the page's own origin", async () => {
+    const { send, req, paired, seen } = setup();
+    const { cookie } = paired();
+    for (const path of ["/shepherdr/api/screen?key=chat:x", "/shepherdr/api/desktop?key=chat:x"]) {
+      expect((await send(req(path, { headers: withCookie(cookie) })))?.status).toBe(403);
+      expect(await (await send(req(path, { headers: withCookie(cookie, { origin: ORIGIN }) })))?.text()).toBe("app");
+    }
+    expect(seen).toHaveLength(2);
+  });
+  test("the share target: a paired device's POST /share goes on to the app (it only redirects); none without a device", async () => {
+    const { send, req, paired, seen, p } = setup();
+    expect((await send(req("/shepherdr/share", { method: "POST", body: "x" })))?.status).toBe(401);
+    const { cookie } = paired();
+    const r = req("/shepherdr/share", { method: "POST", body: "x", headers: withCookie(cookie) });
+    expect(await (await send(r))?.text()).toBe("app");
+    expect(seen).toHaveLength(1);
+    expect(p.proxied(r)).toBe(true);
+  });
+  test("an artifact page's own files: let in by their key alone (the sandboxed page sends no cookie), read only", async () => {
+    const store = tmp();
+    mkdirSync(join(store, "files/plan-1a2b/v2"), { recursive: true });
+    writeFileSync(join(store, "files/plan-1a2b/v2/style.css"), "h1{color:red}");
+    new Artifacts(store);
+    const { send, req, seen } = setup();
+    const at = (key: string, rest = "style.css") => `/shepherdr/api/artifacts/plan-1a2b/v/2/k/${key}/page/${rest}`;
+    const sandboxed = { "sec-fetch-site": "cross-site", "sec-fetch-mode": "no-cors", "sec-fetch-dest": "style" };
+    const r = await send(req(at(pageKey("plan-1a2b")), { headers: sandboxed }));
+    expect(r?.status).toBe(200);
+    expect(await r?.text()).toBe("h1{color:red}");
+    // another artifact's key, a made-up one: nothing
+    expect((await send(req(at(pageKey("other-0000")), { headers: sandboxed })))?.status).toBe(404);
+    expect((await send(req(at("x".repeat(24)), { headers: sandboxed })))?.status).toBe(404);
+    // nothing but a read; and the app never sees a request without a device
+    expect((await send(req(at(pageKey("plan-1a2b")), { method: "POST", body: "{}", headers: sandboxed })))?.status).toBe(403);
+    expect(seen).toHaveLength(0);
+    // the page's entry link and the rest of /api/artifacts still need a paired device
+    expect((await send(req("/shepherdr/api/artifacts/plan-1a2b/page/?v=2")))?.status).toBe(401);
+    expect((await send(req("/shepherdr/api/artifacts/plan-1a2b/thumb?v=2")))?.status).toBe(401);
   });
 });

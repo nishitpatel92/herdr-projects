@@ -31,6 +31,8 @@ test("the shared document reads the same on both machines", () => {
       sections: [{ id: "a", machine: null, name: "Work", spaces: ["sp1"] }, { id: "b", machine: "mac-mini", name: "Home", spaces: ["mac-mini/sp2"] }] },
     notify: { everywhere: "All", machines: { local: "Off", vm: "All" }, spaces: { "mac-mini/sp2": "Off" } },
     "coordinator.auto": true,
+    // what each space's Assistant starts on (SHEP-263): by space id, as the icons
+    "coordinator.choice": { sp1: { agent: "codex", at: 1 }, "mac-mini/sp2": { agent: "claude", at: 2 }, "gone/sp9": { agent: "claude", at: 3 } },
   };
   const there = relocateDoc(here, toMini);
   expect(there["tasks.pinned"]).toEqual(["m3:/srv/app#4", ":/srv/x#2"]);
@@ -40,6 +42,7 @@ test("the shared document reads the same on both machines", () => {
   expect(there["spaces-chat"].sections.map((s) => [s.machine, s.spaces])).toEqual([["m3", ["m3/sp1"]], [null, ["sp2"]]]);
   expect(there.notify).toEqual({ everywhere: "All", machines: { m3: "Off", vm: "All" }, spaces: { sp2: "Off" } });
   expect(there["coordinator.auto"]).toBe(true);
+  expect(there["coordinator.choice"]).toEqual({ "m3/sp1": { agent: "codex", at: 1 }, sp2: { agent: "claude", at: 2 } });
   // and back again, the same (but the machine only the laptop knew)
   const back = relocateDoc(there, toLaptop);
   expect(back["spaces-chat"]).toEqual(here["spaces-chat"]);
@@ -56,6 +59,8 @@ test("a change from the laptop keeps what only the mini can name", () => {
   expect(merged.sections.map((s) => s.id)).toEqual(["z"]);
   expect(merged.machines).toEqual({ lonely: { icon: "🦊" } });
   expect(keepForeign("tasks.pinned", ["m3:/a#1"], ["lonely:/b#2", ":/c#3"], toLaptop)).toEqual(["m3:/a#1", "lonely:/b#2"]);
+  expect(keepForeign("coordinator.choice", { "m3/sp1": { agent: "codex" } }, { "lonely/sp9": { agent: "claude" }, sp2: { agent: "claude" } }, toLaptop))
+    .toEqual({ "lonely/sp9": { agent: "claude" }, "m3/sp1": { agent: "codex" } });
 });
 
 test("the settings file moves to the host as an own file", () => {
@@ -110,4 +115,35 @@ test("a Kept on / Serve from pick of this computer is null, whichever way the pa
   expect(pickedMachine(undefined, "m3")).toBe(null);
   expect(pickedMachine("here", undefined)).toBe(null);
   expect(pickedMachine("mac-mini", "m3")).toBe("mac-mini");
+});
+
+test("3.2: the service's own spaces and the carry-over's marker move with Serve from", () => {
+  const toMini = (m) => (m === null ? "m3" : m === "mac-mini" ? null : m === "gone" ? undefined : m);
+  const toLaptop = (m) => (m === null ? "mac-mini" : m === "m3" ? null : m === "lonely" ? undefined : m);
+  const spaces = [{ id: "sp1", name: "demo", folder: "/a", machine: null }, { id: "sp2", name: "x", folder: "/b", machine: "mac-mini" }, { id: "sp9", name: "y", folder: "/c", machine: "gone" }];
+  const there = relocate("spaces", spaces, toMini);
+  expect(there.map((s) => [s.id, s.machine])).toEqual([["sp1", "m3"], ["sp2", null]]);
+  expect(relocate("spaces.imported", ["", "mac-mini", "gone"], toMini)).toEqual(["m3", ""]);
+  // what the host has for a machine the writer can't name stays
+  expect(keepForeign("spaces", there, [{ id: "sp7", machine: "lonely" }, { id: "sp2", machine: null }], toLaptop)).toEqual([...there, { id: "sp7", machine: "lonely" }]);
+  expect(keepForeign("spaces.imported", ["m3", ""], ["lonely", ""], toLaptop)).toEqual(["m3", "", "lonely"]);
+});
+
+test("a host with no link back keeps the writer's sections, icons, pins and order", () => {
+  // the Linux host (id H) links no machine; the Mac (id L) links it as "linux"
+  const mac = { id: "L", links: { linux: "H", vm: "V" } }, linux = { id: "H", links: {} };
+  const toHost = renamer(mac, linux, true), back = renamer(linux, mac);
+  expect(toHost(null)).toBe("@L");
+  expect(toHost("linux")).toBe(null);
+  expect(renamer(mac, linux)(null)).toBe(undefined); // without keep, as before
+  const mine = { sections: [{ id: "a", machine: null, name: "Work", spaces: ["sp1"] }, { id: "b", machine: "vm", spaces: ["vm/sp3"] }],
+    icons: { sp1: "🐑" }, pinned: ["sp1"], order: { "": ["sp2", "sp1"] }, machineOrder: ["", "vm"] };
+  const stored = relocate("spaces-chat", mine, toHost);
+  expect(stored.sections.map((s) => [s.machine, s.spaces])).toEqual([["@L", ["@L/sp1"]], ["@V", ["@V/sp3"]]]);
+  expect(stored.icons).toEqual({ "@L/sp1": "🐑" });
+  // reading it back on the Mac gives the same sidebar
+  expect(relocate("spaces-chat", stored, back)).toEqual(mine);
+  // and the Mac's next change replaces its own, not doubling them
+  const next = relocate("spaces-chat", { ...mine, sections: [mine.sections[0]] }, toHost);
+  expect(keepForeign("spaces-chat", next, stored, back).sections.map((s) => s.id)).toEqual(["a"]);
 });

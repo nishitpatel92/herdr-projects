@@ -1,5 +1,1084 @@
 # Changelog
 
+## 3.2.29
+
+### What you will notice first
+
+- Views in the chat no longer get stuck on "Loading…" when Safari on an iPad reloads them on its own: they load
+  again with their data.
+
+### Also
+
+- A view from another machine that was busy for a moment no longer says "No such view." for good: the page asks that
+  machine again for about 40 seconds.
+
+### Updating
+
+Run `shepherdr update`. Nothing else to do.
+
+## 3.2.28
+
+### What you will notice first
+
+- After 3.2.27, agents no longer restart over and over: each task or Assistant restarts at most once for the rename,
+  and a done, accepted, stopped or archived task's agent is never restarted, so finished tasks stay finished.
+- On a phone, Open as page works for a view that links to a server on its agent's machine: it opens through Shepherdr,
+  privately on your tailnet, and says so plainly when nothing answers there. A view in full screen keeps a solid
+  header.
+
+### Also
+
+- A machine whose role instructions you changed there shows as up to date, with how many local edits it kept, instead
+  of out of date.
+- A Codex task, Assistant or chat in Full access no longer stops on Codex's trust screens.
+
+### Updating
+
+Run `shepherdr update`. Nothing else to do.
+
+## 3.2.27
+
+### What you will notice first
+
+- Shepherdr's own tools are renamed from `herdr-` to `shepherdr-`: `shepherdr-task`, `shepherdr-artifact`,
+  `shepherdr-secret`, `shepherdr-browser`, `shepherdr-desktop` and `shepherdr-mcp`, and their tags and labels with them.
+  herdr-core, `hc` and the Herdr app keep their names. **Updating does the rename for you on every machine, and backs
+  up everything it changes first**, in `~/.local/state/shepherdr/rename-backup/`, with a log beside it. Agents already
+  running keep working and switch to the new names on their own once they are idle.
+  [Upgrading](https://github.com/eliasstravik/shepherdr/blob/v3.2.27/docs/upgrading.md#from-3226-to-3227-herdr--becomes-shepherdr-)
+  lists everything that moves.
+- Settings › Agents › Codex permission picks what a Codex task, Assistant or chat starts in when nothing else is picked
+  for it, Full access included. Off by default: Codex starts as before.
+- What a finished task left running (a dev server, a preview, a browser) stops on its own soon after, and its shares
+  close. Nothing is deleted. Settings › Machines shows memory by task, and anything a task kept on purpose, with a Stop
+  button.
+
+### Also
+
+- An MCP server you put behind the old `herdr-mcp` in Claude Code or Codex is registered again behind `shepherdr-mcp`
+  with their own `claude mcp` and `codex mcp` commands. A folder's `.mcp.json` or `.codex/config.toml` gets the one
+  word changed: commit it in that repo.
+- `shepherdr-task rename --check` and `shepherdr doctor` say if anything old is left on a machine.
+
+### Updating
+
+Run `shepherdr update`. It renames the tools and backs everything up first; nothing else to do.
+
+## 3.2.26
+
+### What you will notice first
+
+- A task can now be reviewed by more than one reviewer, for example Claude Code and Codex side by side. They review in
+  parallel, each gets its own line in the task's Settings, and a round passes only when every one of them passes it.
+  One reviewer works as before.
+- Reset in a space's menu starts its Assistant again fresh: a new conversation with only its starting instructions,
+  for one that is stuck or confused. It asks first, and the space's tasks keep running.
+
+### Also
+
+- After `/clear` or `/compact`, an Assistant reads its starting instructions again, on Claude Code and Codex.
+- MCP tool views now also show for agent plugins' MCP servers (Claude Code and Codex plugins you installed) and for a
+  folder's MCP servers over HTTP that need no sign-in. The installed plugin is never changed, and servers with a
+  sign-in stay the agent's own. [MCP Apps](https://github.com/eliasstravik/shepherdr/blob/v3.2.26/docs/mcp-apps.md)
+  has a table of what shows views where.
+
+### Updating
+
+Run `shepherdr update`.
+
+## 3.2.25
+
+### What you will notice first
+
+- MCP tool views now show even when a folder brings its own MCP setup (like Flowbound's `.mcp.json` or
+  `.codex/config.toml`). Nothing to set up per folder: while MCP Apps is on, every agent Shepherdr starts, Claude Code
+  and Codex, here and on your other machines, gets its MCP servers behind `herdr-mcp` by itself, and nothing in the
+  folder changes. [MCP Apps](https://github.com/eliasstravik/shepherdr/blob/v3.2.25/docs/mcp-apps.md) says more.
+
+### Also
+
+- Claude Code only gets the folder's servers you already approved; a new one still asks first. Codex only gets a
+  trusted folder's servers, as Codex decides itself.
+- Turning MCP Apps off makes agents start as they did before, on every machine.
+
+### Updating
+
+Run `shepherdr update`.
+
+## 3.2.24
+
+### What you will notice first
+
+- MCP tool views now also show for agents on your other machines (your VMs). Add the server with `herdr-mcp` in
+  front there the same way, and its views show in the chat like any other.
+- `herdr-mcp` is now installed on every machine with the other tools, so the same `claude mcp add ...` or
+  `codex mcp add ...` command works everywhere. [MCP Apps](https://github.com/eliasstravik/shepherdr/blob/v3.2.24/docs/mcp-apps.md)
+  says more, including `--scope user` to add a server to every folder in Claude Code.
+
+### Also
+
+- Saying **Always** to a view's tool calls now counts per server and machine: the same server on another machine
+  asks again.
+
+### Updating
+
+Run `shepherdr update`.
+
+## 3.2.23
+
+### What you will notice first
+
+- MCP tool views now show inside the chat. When an agent calls an MCP tool that has its own view (like
+  Flowbound's), you see that view under the call, on a computer and on a phone. Open it full screen, and say yes
+  or no when a view wants to run a tool.
+- To turn it on, put `herdr-mcp` in front of the MCP server when you add it to your agent, for example
+  `claude mcp add flowbound -- herdr-mcp flowbound -- npx -y flowbound mcp` (or `codex mcp add ...`), then
+  restart the agent. [MCP Apps](https://github.com/eliasstravik/shepherdr/blob/v3.2.23/docs/mcp-apps.md) says
+  more. You can switch it off in Settings › Plugins › MCP Apps.
+
+### Fixes
+
+- `shepherdr doctor` signs in to the service when it checks it, so it no longer calls a running service broken.
+
+### Updating
+
+Run `shepherdr update`.
+
+## 3.2.22
+
+### What you will notice first
+
+- Needs you alerts are for questions only you can answer. Routine task waits go to the space's Assistant, and
+  old alerts clear when the task can move on.
+- New Codex tasks use a permission hook that stays the same across updates and permission modes. That keeps
+  changes to the hook from stopping new tasks.
+- Codex and Claude Code start screens show up as cards under Needs you. The card shows your choices and opens
+  the terminal so you can answer there. Startup menus stay visible on narrow screens, too.
+- Effort levels use capitals, and Fast and Ultra-fast have lightning bolts. The labels fit on narrow screens.
+
+### Fixes from GitHub triage
+
+- Find Everything by name and tag it in chat. Kept artifacts stay in their space, and Back from an artifact
+  takes you to the chat, task or list you came from. The task pane opens at the newest reply.
+- Task names in messages open the right task on the right machine. You can send a reply to a task's own chat.
+- Codex keeps its reviewer when signed in with an API key. If Shepherdr needs to change the reviewer, the
+  review card says why. The Codex permission choices explain what each one lets the agent do.
+- Secret requests show which vault will keep the secret. The terminal warns you if it and the app use different
+  vaults.
+- A scheduled task keeps its start time when started again unless you ask to run it now. Deleting a task
+  also clears its branch and checkout when the checkout is clean and the branch belongs to that task.
+- Tasks and artifacts follow a moved or renamed repo. Marking work ready keeps the pull request on the task's
+  branch unless you pick another one. Accept uses a merge method the repo allows.
+- On macOS 27, a background service account can block the web app from letting you in. If you hit that problem,
+  see [macOS service accounts](https://github.com/eliasstravik/shepherdr/blob/v3.2.22/docs/settings.md#macos-service-accounts)
+  for how to let a trusted service account through and what access that gives it.
+
+### Updating
+
+Run `shepherdr update`. Codex may ask you to review Shepherdr's permission hook once after this update. If it does,
+review it in the Codex terminal before starting work.
+
+## 3.2.21
+
+### What you will notice first
+
+- Pick Standard, Fast or Ultra-fast under Speed wherever the agent and model offer them. Set defaults for chats,
+  tasks and reviews, or pick a speed for one chat, task or schedule. A chat keeps its own speed, including when
+  you reopen it. Faster tiers can use more of your plan.
+- When you change a running chat's settings, the button says Update in place of Done. With the agent idle,
+  Update reopens the same conversation with your choices and shows what changed in the chat.
+- Chats and terminals open at the bottom so you see the newest line first. Chat reactions and reply quotes are
+  easier to tap.
+- Codex questions show up in the chat. The card opens the agent's terminal so you can answer there.
+- When Claude Code or Codex needs you to sign in again or connect a tool, the app shows which command to run and
+  opens the agent's terminal for you to sign in.
+
+### Changes that protect your agent account
+
+- Shepherdr no longer reads Claude Code or Codex login files, asks private services for usage or model lists, or
+  shows their plan meters and limit alerts. For plan usage, run `/usage` in Claude Code or `/status` in Codex.
+  Model menus use the providers' published lists. ElevenLabs usage still uses its official API with your own key.
+- Shepherdr leaves the agent's settings files and menus alone. Update applies your choices when the agent
+  reopens, through its own supported options. For sign-in, enter any codes or keys in the agent's own sign-in
+  flow. Shepherdr does not run the sign-in or keep the key.
+- The app no longer presses keys to answer Codex questions or accept an agent's start or folder-trust prompt.
+  Answer those in the terminal, including for reviewers. Claude Code's question and permission cards still take
+  answers in chat. For Rewind, use the agent's own command in its terminal where available.
+- Send now for queued messages and automatic key presses after sending are gone. Claude Code can queue a message
+  during a turn. If a send gets stuck, you can tap Retry yourself. Answer any open terminal question before sending
+  a new message. Automatic recaps are gone, and Recap is still in the chat menu.
+- A recurring task pauses when its agent reports a limit, needs to sign in, or gets a provider refusal. Check
+  the agent on its own machine before resuming the schedule.
+
+### Updating
+
+Run `shepherdr update`. There is no one-time setup.
+
+## 3.2.20
+
+Recaps in the chat, an Update button for any agent, alerts that show their words, two new plug-ins you can switch on
+(Files and Changes), and many things from 3.1 brought back.
+
+### What you will notice first
+
+- Coming back to a chat after 15 minutes away shows a short recap of what happened, in an outlined block with a
+  clock. Claude Code's own recaps and heads-ups show the same way, and Recap in a chat's menu asks any agent for one.
+  Switch recaps off in Settings › Plugins.
+- A chat on an older Claude Code or Codex offers Update: it runs the agent's own update and reopens the same
+  conversation.
+- An agent's alert now shows its words: on the task's row under Needs you, as a card inside the task with Copy, and as
+  a toast that stays until you close it.
+- Nothing is pinned above the message box any more for a waiting question or secret: the card stays where it was
+  asked, and Needs you, the badge and notifications still carry it. A secret ask that is no longer needed closes by
+  itself.
+
+### Off until you switch it on
+
+Two new plug-ins, both off by default. Switch them on in Settings › Plugins.
+
+- Files: the shown space's folder as a tree, on its own machine. Drop files from your computer onto a folder, or drag
+  files between folders.
+- Diff viewer: a Changes pane beside Tasks and Artifacts. What a task changed against its base, or what isn't
+  committed in a space's folder, file by file and read only. A Ready card's files open there too.
+
+### Chat
+
+- # and @ open the space and task picker again, following the cursor as you type.
+- / lists the agent's own commands again, and /model opens the agent picker.
+- A message held for the agent's turn is a row over the box with Send now, Edit and Remove.
+- Question cards get Other… (your own answer) and Chat about this. The scroll button says "1 question below" and
+  goes to it; a reply quote jumps to its message.
+- Background jobs and helpers show over the box again, with their output and a Stop button.
+- Restart in a chat's menu reopens any running Claude Code or Codex on the same conversation, even mid-turn or stuck.
+  End stops a space's Assistant (it asks first); its tasks keep running.
+- Text in angle brackets shows as typed, Send finishes the keyboard's half-typed word first, and a desktop's message
+  box takes the keyboard when you switch chats.
+
+### Around the app
+
+- Search finds archived tasks and task keys, with recent spaces first. New space lists recent folders to tap, and
+  offers to make a folder a git repo.
+- Unread spaces are bold again and count down once read; groups and machines have Mark as read. Remove group has
+  Undo, and Mark as done asks first.
+- The review card shows the details an agent wrote, under its summary.
+- Settings › Secrets lists every kept secret, a machine's own too, with Replace and Remove.
+- An older artifact card in a chat opens the version it was posted with.
+- Settings › Machines counts each machine's live agents and shows its start limits, which you can change there.
+- Settings has Keep the screen on, for this device.
+- Driving a screen in the side pane brings up the keyboard, with a key row (Esc, Tab, arrows, Enter, Paste).
+- Voice can read the artifact open on screen.
+
+### Tasks and Assistants
+
+- An Assistant that was running when its machine restarted (a reboot or power cut) starts again by itself on its own
+  conversation. One that can't is listed in one alert with Restart all.
+- The review rounds you set are the limit: once used, the agent fixes the last findings and says ready, saying the
+  last fix wasn't reviewed again. Later rounds check the earlier fixes instead of starting over.
+- Proofs start with a short For you part: what to check or decide, and what isn't proven.
+- Assistants start small related tasks side by side instead of one after another.
+- A merge waits only for GitHub workflows that are switched on; a task merged while it waited on you is done; a ready
+  task is no longer held at Needs you by an older question; Codex's ready no longer counts as a job still running.
+
+### Left out on purpose
+
+Some things from 3.1 stay out of 3.2. [Upgrading](docs/upgrading.md) lists each with what to do instead, for example:
+Find in chat (ask the Assistant, or use the browser's find), Rewind and Fork (ask the agent to undo, or use its own
+/rewind in the terminal view), Start later (ask the Assistant: "start X at 9") and Pin a task.
+
+### Nothing to do
+
+Updating is enough: `shepherdr update`. Nothing needs doing once.
+
+## 3.2.19
+
+A Night theme in true black, a card to trust a folder and start, Codex's Approve for me, quieter tabs, and many small
+fixes to the chat, the web terminal, tasks and the install.
+
+### Look
+
+- Settings has a fourth theme, Night: a true black page for OLED screens, with the browser's and phone's bars
+  black too. System still picks Light or Dark.
+- The Tasks button sits last in the header, where its pane's Close lands.
+
+### Chat
+
+- Multi-question card answers reach the agent as the options you picked, never as "[object Object]".
+- An agent stopped at Claude Code's or Codex's "trust this folder" screen shows a Needs you card: Trust this folder
+  and start, or No. It is never automatic, and it reaches the phone and the watch.
+- A round button jumps to the newest message when you scroll up, with how many are new; End does it too.
+- An open chat stops showing working as soon as its agent finishes.
+- Wide tables keep readable columns and scroll sideways on a phone.
+- The fade above the message box no longer leaves a band at high zoom or dims the scroll bar.
+- An open task's header shows its live status line under its title, and a waiting Ready card moves below messages
+  said after it.
+
+### Web terminal
+
+- The terminal you type in shows a solid blinking cursor.
+- The key row no longer brings up the phone's keyboard, and stays above it on a foldable.
+- Ctrl+D or `exit` closes your own terminal instead of starting a new shell.
+- Folding or unfolding keeps the open terminal, and a terminal open on two screens keeps one size.
+
+### Tasks
+
+- Codex has a fourth permission, Approve for me: Codex's own review answers its requests, and a risky one is refused
+  with the agent told to ask you.
+- Ready, review state and status lines are no longer lost on a busy machine.
+- A reviewer can read its own instructions, and one that never starts or freezes is caught and tried again.
+- A task stacked on another task's branch moves onto that branch's base once it merges, and a started task's base
+  can be changed.
+- Ready and done work after a merge: after GitHub deleted the branch, after the worktree went, or after a rebase or
+  squash by hand.
+- reviewed and ready find the task's own branch wherever it is checked out.
+- A taken-over Codex task reads its own log, never another folder's, and a schedule set to run "here" refuses a linked
+  worktree instead of running in the main folder.
+
+### Machines
+
+- On a synced machine whose herdr-core pins one socket for every session, task agents' status and ready work again;
+  sync and `shepherdr doctor` say what to fix.
+- Open tabs and machine lists send only changes, and a tab in the background pauses: far less traffic.
+- On macOS 27 the web app lets your tailnet in again (it no longer needs netstat).
+
+### Install and update
+
+- An update lets the sync to other machines go by itself, without a `shepherdr doctor` first.
+- An odd byte from a helper no longer stops the install, and uninstall finishes when run from the installed copy.
+
+## 3.2.18
+
+A Cmd+K palette and shortcuts for everything, long pastes fold away, `!` commands show in the chat, and the chat
+no longer flickers while you type.
+
+### Shortcuts
+
+- ⌘K (Ctrl+K) opens a palette that finds anything and runs any command; `?` shows every shortcut, and Settings ›
+  Shortcuts lists them.
+
+### Chat
+
+- A long paste (25 lines or 2,500 characters and up) becomes a small chip in the message box: open it to read, put it
+  back in the box to edit, or remove it. It is sent exactly as pasted. A long message in the chat shows folded with
+  Show more.
+- A line starting with `!` runs as a command in Claude Code's or Codex's own shell, and now shows in the chat as a
+  command row with its state and what it printed. The box shows when it is in command mode.
+- The chat holds still while you type: on Safari it no longer jumps up and down on every key.
+- Suggested reply bubbles are never cut off: agents keep each one short, and the app shows every bubble whole.
+
+### Notices
+
+- Toasts stay long enough to read, wait while you hover them or the tab is in the background, stack up to three and
+  each has a close button (Escape too). An error that asks you to do something stays until you close it.
+
+### Voice
+
+- Settings › Voice now holds the ElevenLabs key: add, test, replace or remove it there. It is the same key as the
+  ELEVENLABS_API_KEY secret, so nothing to redo if you already have one. Talk or the mic without a key opens the page.
+
+### Artifacts
+
+- A proof page scrolls while its Mark up box is open, and a Reply box inside a page no longer breaks it with
+  "Couldn't show this page".
+
+## 3.2.17
+
+Suggested replies no longer vanish when news or a message from another agent arrives.
+
+### Chat
+
+- The reply bubbles under an Assistant's message now stay when another Assistant's message, a news line or a quiet
+  turn comes in after it. They go only when you write or the Assistant really replies again, in the chat and in the
+  phone and watch feed.
+- A message from another Assistant no longer shows as if you wrote it.
+
+## 3.2.16
+
+Agents with a command running in the background no longer look busy, and dictation no longer flashes "allow the
+microphone" when it is already allowed.
+
+### Agents and chat
+
+- An agent that finished its turn but left a command running in the background now shows as at rest: no typing dots,
+  no Stop button, not counted as Working and no "still working" alerts. The chat shows a quiet "1 background command
+  running" line instead.
+- A message an agent only wrote inside a background command, a loop or a function no longer shows as a "Message to …
+  · Delivered" row: only a message it really sent does.
+
+### Dictation
+
+- The "allow the microphone" hint no longer flashes, or stays up, when the microphone is already allowed (seen in the
+  installed Android app). It shows only while a prompt is really waiting and goes the moment the microphone is ready.
+- When the microphone is blocked in the Android app, Shepherdr says to turn it on in the phone's settings for the app.
+
+## 3.2.15
+
+Shepherdr now keeps a private record of how you use it, for you and your agents, and messages you send quickly to an
+agent arrive one by one.
+
+### Personal analytics
+
+- Shepherdr keeps a record of how you use it: messages sent and how (typed, dictated, a suggested reply or Talk),
+  tasks and how long they waited, schedules, failures. Never what was said: no message text, titles or secrets.
+- It stays on your machines and is never sent to anyone, not to Shepherdr's makers either.
+- Settings › Personal analytics shows the main numbers for a day, week or month, lists every event as kept, and can
+  export, switch it off or delete it all on every machine. It is on by default; a quiet note says so once.
+- Ask your Assistant "how do I use Shepherdr, and what should I change?": it reads the record and answers. Agents use
+  `herdr-task analytics`.
+
+### Sending to agents
+
+- Two messages sent to one agent at once no longer arrive glued together as one: they go one at a time, and the chat
+  shows each one once.
+- A message Claude Code takes mid-turn no longer shows twice in the chat.
+- A chat that went quiet on screen notices a dead link and reconnects, so replies keep coming.
+
+## 3.2.14
+
+Buttons react the moment you tap them, dictation keeps your first words, and an Assistant's answer from a machine that
+can't reach yours still arrives.
+
+### Buttons
+
+- A button looks pressed as soon as you tap it, then says what it's doing with a small spinner; the other buttons on
+  the card wait until it's done, and a failure shows on the card itself.
+- After an action on another machine's task, its task list is read again right away, so the row changes at once.
+
+### Dictation
+
+- The wave that says "start talking" now shows only once the microphone really hears you. Until then a quiet dot shows
+  that it's getting ready, so a phone no longer loses your first words.
+
+### Assistants on other machines
+
+- When an Assistant answers a machine it can't reach, the answer waits on its own machine and yours fetches it, for up
+  to 12 hours. It shows in the chat as an incoming message, and the sender's row says it's waiting and why.
+
+## 3.2.13
+
+The phone and watch app can see more: your spaces, unread chats, failed schedules, machines in trouble and how much
+plan is left.
+
+### The phone and watch app
+
+- It gets your spaces, last used first, so a new task can be started by voice by sending it to a space's Assistant.
+- Ready tasks say whether their review passed, whether their checks are green and how many proof pages they have, so
+  "Mark as done" is offered only when nothing is red.
+- Chats with a message you haven't read come with the Assistant's newest words, to read or answer from the wrist.
+- A schedule that failed, a machine that can't be reached or is nearly out of memory now buzz the watch too.
+- It shows how much of your plan is left, and can open a whole chat, write in it and mark it read with a much lighter
+  call than the web page uses.
+
+## 3.2.12
+
+A chat no longer opens as a list of task rows before its messages appear.
+
+### Chat
+
+- While a chat's messages load, it no longer shows only the tasks' Done lines and review cards: those wait until the
+  messages are in, so the chat opens as the conversation it is.
+
+## 3.2.11
+
+The phone and watch app can show what an agent asks in full, with its suggested replies to send in one tap.
+
+### The phone and watch app
+
+- Items that need you, and tasks that are Ready, now carry the agent's whole question or status, not only one short
+  line.
+- Where an item takes a written answer, it also carries the same suggested replies the web app shows as bubbles, so
+  the phone or watch can send one with a tap.
+
+## 3.2.10
+
+Web addresses in a terminal open with a tap, links are easier to see, and you can put your machines in your own order.
+
+### The web app
+
+- Web addresses in every terminal open with a tap or click, a long one that wraps opens whole, and links a program
+  marks as links work too. A long press or right click offers Open and Copy link. Only web pages open; other links
+  can be copied.
+- Links in the chat, on task lines and on artifact pages are now one clear link blue, easy to read on every bubble, in
+  light and dark.
+- The sidebar's machines can be dragged into your own order (hold, then move, on a phone), and a tap on a machine folds
+  its spaces away or shows them again.
+
+## 3.2.9
+
+Suggested replies give you one bubble per option when an agent asks you to pick.
+
+### The web app
+
+- When an agent asks a question with options, the suggested replies show one bubble per option, in order, up to five,
+  so you pick with one tap. A yes or no question gets both. A plain reply still shows at most three.
+
+## 3.2.8
+
+Every space can have its own icon, every machine, this one too, gets a home space (~) that works like any space, and a
+task's chat can take the whole middle.
+
+### The web app
+
+- Give a space its own icon: an emoji or a picture. New space, Rename and a space's Settings have an icon button
+  beside the name (Emoji, Photo, Paste picture, Reset). The icon shows everywhere the space's # was.
+- With more than one machine, this machine also gets a home space (~) as the first row under it, beside Everything.
+  It has its own chat and Assistant, which starts with its first message. Everything stays the top row, as before.
+- A machine's home space (~) has the full space menu: rename, group, archive and remove, from its row, a long press or
+  the chat header. Once renamed it shows its new name; clear the name and it reads ~ again.
+- Removing a home space asks first, like any space, and stays removed; New space at ~ brings it back. Everything still
+  can't be removed.
+- The home space shows # like any space, or the icon you give it, in the sidebar, chat header, space pickers, Send to
+  and search.
+- Maximize a task's chat: it moves to the middle and stays there while you close the side pane, open Tasks or
+  Artifacts, press Esc or reload. Minimize puts it back in the pane; going to another space does too. On a phone it
+  opens as the task, as before.
+
+### Tasks
+
+- Tasks in your home folder stay Everything's unless the ~ space started them, and news of a task reaches Everything
+  once, never twice.
+
+## 3.2.7
+
+The step line shows what an agent is doing now, every machine shows its home space, reply bubbles that are easier to
+tap and never cover the chat, and schedules that no longer miss a merge.
+
+### The web app
+
+- The step line beside the working sign shows the step running now. An old step from an earlier turn no longer
+  sticks there.
+- Every other machine in the sidebar shows its home space first, as ~: it opens like any space and has its own
+  Settings. A machine with no other space no longer shows an empty list.
+- New space on a folder that already has a space opens that space and says so.
+- Suggested replies get their own row: the chat ends just above them and fades softly instead of being cut, and a new
+  set starts at its first bubble.
+- All reply bubbles look the same, and a short one is round and at least a fingertip big.
+- The bubbles stay while you type. A tap sends just that bubble's text; your draft, files and quoted reply stay in the
+  box.
+- Bubbles only react to hover with a mouse, not after a tap on a phone.
+
+### Tasks
+
+- A task merged and then reopened (like a release coming back to be tagged) stays merged when it's done again,
+  instead of "Done, not merged".
+- A schedule that listens for merges on another machine catches one that happened between its rounds, once, and one
+  folder's error no longer stops it for the others.
+- A schedule that listens to another machine says when it last heard from it, or that it can't hear it.
+
+## 3.2.6
+
+Replies you tap to send, replying to a task from the chat, question cards where they were asked, and fewer hangs and
+stuck tasks.
+
+### Once, after updating
+
+- On Android, reinstall the app once to get the dark bottom bar: remove the installed app and add it to the home
+  screen again.
+
+### The web app
+
+- Up to three suggested replies show as bubbles above the message box: a tap sends one, a long press puts it in the box
+  to edit. The setting is now called "Suggested replies".
+- Reply to a task in the space's chat: Reply in chat in a task's menu, or slide the task's row to the right. The sent
+  message shows the task you replied to; tap it to open it.
+- Question cards, secret asks and review cards sit in the chat where they were asked, not stuck at the end. While one
+  waits out of view, a line above the message box takes you to it.
+- The app opens even when its address has no slash at the end (…/shepherdr), instead of a blank page.
+- While an agent works, its step line wraps up to three lines instead of being cut, and Stop stays put.
+- Reactions sit on the bubble's top corner, facing the middle of the chat.
+- Chat rows: a task's time no longer runs into its title, a closed question says what closed it and shows once, and
+  there's no empty logo spot after +.
+
+### Tasks
+
+- A merge conflict goes straight back to the task's agent; the card says "rebasing" only once it was asked to.
+- A pull request GitHub gives no clear can-merge answer for waits a few minutes at most, never Working for good.
+- A task waiting on checks stays Working whatever language its status line is in.
+- Ready no longer waits on a Monitor that has already run out.
+- Reviews: a later round looks only at what changed since the last one, and only must-fix findings use up a round.
+  The reviewer starts without your MCP servers, so it doesn't run out of room before reading the change.
+- herdr-task never hangs on a git password prompt: it says git can't sign in to the remote instead.
+
+### Machines
+
+- Other machines' task lists, artifacts and health are read only while a page is open (task lists every 2 minutes
+  otherwise, for alerts), so idle machines aren't kept busy.
+- Your sidebar sections, icons, pins and order stay put when the host can't name the machine that saved them.
+- The task browser works on Linux arm64: it uses the machine's Chromium, or says the one command to install one.
+
+## 3.2.5
+
+Full screen Browser and Desktop on a phone, a sidebar that's easier to use, and no more macOS keychain prompts.
+
+### Once, after updating
+
+- On Android, reinstall the app once to get the dark bottom bar: remove the installed app and add it to the home
+  screen again. An app installed before 3.2.3 keeps its old white bar, as Chrome rarely refreshes its colours itself.
+
+### The web app
+
+- Browser and Desktop open full screen: pinch to zoom and two fingers to pan; a tap clicks, a drag drags, a long press
+  right-clicks. A keyboard button brings up the phone's keyboard with a row of keys (Esc, Tab, Ctrl, Alt, Cmd, arrows,
+  Enter, Paste). Back leaves full screen.
+- Rename a machine from the sidebar: long-press or right click its heading. The menu also shows its real name, puts
+  its own name back, and opens Machine settings.
+- A long space name stays on one line in the sidebar, cut with "…", and the list never scrolls sideways.
+- "Switch to terminal" is now "View as terminal" ("View as chat" while it's on), with its own icon below a line.
+- Stop is a round stop button: a ring around a filled square.
+- A reaction you just added is a small pill again, not a wide bar until you reload.
+
+### On a Mac
+
+- Every Chrome Shepherdr starts (the desktop, artifact pictures) skips the macOS keychain, so the "Chromium Safe
+  Storage" question no longer pops up again and again.
+
+## 3.2.4
+
+Fixes for 3.2.3 so updating every machine works again, and a tidier message box and chat.
+
+### Once, after updating
+
+- The "Update Shepherdr everywhere" schedule (or any schedule of yours that runs `shepherdr update`) needs your yes
+  once: `herdr-task auto edit <schedule> --may-update-shepherdr on`, from your own terminal or your Assistant (a task's
+  agent can't set it). Its runs then update Shepherdr outside their own terminal and say how it went; the schedule's
+  own words can stay as they are.
+- On Android, reinstall the app once to get the dark bottom bar: remove the installed app and add it to the home
+  screen again.
+
+### Updating machines
+
+- A schedule you allow can update Shepherdr again: 3.2.3's guard refused the update inside its run, so that machine
+  stayed on the old version. The next run is told how the last update went.
+- Machines sync works again: every machine read "can't reach" because one install step asked for more time than
+  herdr-core allows. A call that is refused now shows as failed with the reason.
+
+### The web app
+
+- Dictation fixed: its row stays inside the message box, the wave moves, and Done and Cancel sit where the box's
+  buttons are, in a soft green and red. A call's wave fills the row up to the mic.
+- The + menu is Photos, then Files; no separate photo button and no Paste image (pasting a picture still works).
+- Stop sits at the right end of the working row, and the tab chip lines up in the box.
+- Chat rows share one even spacing and one left edge; on a touch screen each row stays big enough to tap.
+- Reaction chips are small pills that hug their emoji, tucked over the bubble's corner.
+- The header's count badge sits on its icon's corner, inside the header.
+- Links in an artifact to other sites open in a new tab; a link to Shepherdr opens in the app. A page the artifact
+  can't show says so, with Back to the artifact.
+
+## 3.2.3
+
+A big one: tasks named by their titles, task settings that follow the repo, a web app that updates itself, and a
+calmer, roomier app on a phone and tablet.
+
+### Once, after updating
+
+- Shepherdr's own Instructions setting is gone: agents follow the repo's or folder's `AGENTS.md` / `CLAUDE.md` and
+  their own global file. Anything you wrote there is saved in `~/.config/shepherdr/old-instructions.md`, and the
+  update says so once: move what you still want into an `AGENTS.md`.
+- Task settings (agent, reviewer, review, merge, proof) now follow the repo a task works in, whichever space started
+  it. The update moves each space's task settings to its repo and lists anything it put elsewhere in
+  `settings-moved.md` beside the settings file. Look at Settings › Tasks › Applies to, once.
+- Pages already open update themselves after this release (see below). On Android, Shepherdr becomes a place to share
+  into: if it doesn't show in the share sheet after a day, remove the installed app and add it to the home screen again.
+- On Android, reinstall the app once to get the dark bottom bar: remove the installed app and add it to the home
+  screen again.
+- On a Mac, an agent's desktop needs Screen Sharing on, with its password given to Shepherdr as the secret
+  `SCREEN_SHARING_PASSWORD`; `shepherdr doctor` says what is still missing.
+
+### Tasks
+
+- No more task numbers: tasks are named by their titles everywhere you read (chat, news, cards, notifications,
+  pull requests). Commands take a title, or a unique part of one, as well as the hidden key.
+- Each task's status icon is a ring filled by how far along it is, with its time left under it; agents estimate
+  that time honestly from their own pace. Working is yellow, Needs you red with a softly tinted inside, and only a
+  task waiting for Start has a dotted ring.
+- The Tasks panel shows every task by default, with a filter by state, machine and space. Every task has a repo tag,
+  and a task's row shows its worktree, branch and pull request with its checks.
+- A task's page opens with the brief its agent got, and says why while it waits (queued, scheduled, starting).
+- The Assistant runs tasks in parallel by default. A task that collides with a merge is sent back to rebase at once,
+  with the files and the task that merged named, and a merge you already asked for goes through after the fix.
+- A task set to merge on its own merges as soon as GitHub allows, not after optional checks too.
+- Your message reaches a working agent within seconds, and the chat shows it sent, then read.
+- A message is never typed into a terminal whose agent has gone: an Assistant starts again with it, and a task keeps it
+  for its next start.
+- A task's agent can't stop the session it runs in.
+
+### The web app
+
+- It updates itself after a release: a page on an older version reloads when nothing would be lost, else shows a
+  New version · Update chip. Settings › About shows both versions.
+- Share pictures, words and links into Shepherdr on Android; paste a picture from the + menu, or pick photos with the
+  new photo button.
+- A link to this app (a task, artifact or space) opens inside it, and Back returns.
+- The message box's round button starts a voice call while it's empty and sends once it has words. A call shows no
+  words on screen, only a live wave, with Mute and End call. Dictation shows that it's listening and gives clean text
+  on Done, without losing your first words.
+- Reactions sit as chips on a bubble's edge: tap for quick actions, hold for the menu, swipe right to reply.
+- Messages between agents and task news are quiet rows you can open, never full bubbles.
+- The working sign's dots sit in a small bubble, with the step in plain words beside it.
+- Swap sides: the chat on the right of a pane, from the header's menu or a double tap on the divider.
+- Each machine in the sidebar has its own filter and New space button. A space's folder shows quietly beside its
+  name, as its path (`~`, `/`, `~/notes`).
+- Terminal and Screen moved into the space's and the task's menus. The terminal fits the screen, opens at its last
+  line and has its keys on every touch screen.
+- The Desktop tab starts the desktop by itself, says why when it can't show one, and shows another machine's too.
+  `shepherdr install`, `update` and `doctor` now look after the desktop tool on every machine.
+- Comfortable tap sizes on phones and tablets; names and titles wrap to two lines before they're cut.
+- Dark by default even before the page loads; artifacts fill their panel and never show a broken picture; sent
+  pictures don't jump; bubbles never run past the chat.
+- No phone notification for an alert while the app is on screen on that phone.
+
+### The Herdr window
+
+- After 3.2, the old Shepherdr views in an open Herdr window show a notice with an Open Shepherdr button instead of
+  red error banners. `shepherdr window --remove` takes the notices out.
+
+## 3.2.2
+
+Fixes for 3.2.1: a machine link that broke for good after an update, a smoother app on a phone, and clearer signs of
+an agent at work and of dictation.
+
+### Machines
+
+- A link to another machine that herdr-core refused for good ("a different core answers there") is linked again by
+  carry-over, in the update or by hand, when it's safe: same address, name and session.
+  The records naming the old id follow it. When it can't, `shepherdr doctor`, the home page's health, the sync report
+  and the Machines page say why, in full, and what to run.
+
+### The web app
+
+- On a phone, the app's own colour reaches the edges: no white flash as the keyboard opens and no white strip under
+  the bottom bar, in the dark theme too, also in the installed app.
+- A sent message never leaves a stuck grey copy behind, also after a reload, in an older tab or with another
+  machine's clock a little behind. A send cut off by a reload goes on, never twice, and Retry doesn't send one that
+  arrived after all.
+- While an agent works, the chat's end shows three dots that rise in turn, with the step it's on beside them when
+  known, instead of three still dots and a separate working line. With reduced motion the dots brighten in turn.
+- Dictation turns the message box into the recording: a live wave, the time, Cancel, Done and the words as they're
+  heard. The time holds while the words are written down, and Escape cancels the dictation before it closes a dialog.
+
+## 3.2.1
+
+Fixes for 3.2.0, found on a Mac mini that serves the web app with machines linked to it, and a smoother app on a
+phone.
+
+### Agents and spaces
+
+- Everything Shepherdr starts (Assistants, tasks, helpers) lands in Shepherdr's own session, not herdr-core's
+  default one. The service's launchd plist or systemd unit says which session, an update writes it, and `shepherdr
+  doctor` fails a unit without it.
+- A new space whose Assistant didn't start still opens, with a notice saying why.
+- A message to a space whose Assistant ended starts it again on its own conversation and delivers the message once.
+- A message typed while an agent works goes in at once, as in 3.1. Ctrl/Cmd+Enter still holds it for the end of the
+  turn.
+- Everything can't be removed or archived. New space in this computer's home folder opens Everything, and a second
+  space in another machine's home folder is refused.
+- The message box names the model the Assistant really runs, also before its chat has loaded, and keeps the model
+  picked in New space when its Assistant didn't start.
+
+### The update and carry-over
+
+- `shepherdr update` stops the running service before any file changes and starts it again after, also when the
+  install fails halfway.
+- Carry-over moves Shepherdr's agents left in the default session (an Assistant, a task's agent) into Shepherdr's,
+  each on its own conversation once it's idle; a busy one waits and is named. The update runs it until none is left,
+  and `shepherdr doctor` names any still there.
+- Carry-over changes the records of who keeps the secrets and who serves the web app to each machine's id in the new
+  session, here and on linked machines, and repairs the ones 3.2.0 left naming old ids. `shepherdr doctor` says when
+  one names a machine none knows, and how to fix it.
+
+### The web app
+
+- No square focus outline inside the message box; it shows focus with its own quiet border.
+- No blue flash when pressing things on a phone; buttons fade a little while pressed instead.
+- The warnings line above the chat can always be closed, stays closed over a reload, and comes back only for a new
+  warning.
+- Each space's folder shows under its name in the list and search, in the open space's header, and whole at the top
+  of its menu with Copy folder path.
+- The Working ring turns everywhere it shows; with reduced motion it pulses slowly.
+- Dictation writes the words on a phone: when the live result is empty it uploads the recording instead, and says why
+  when it can't ("Nothing was heard", a blocked microphone). While it records, the mic is a red pill with the time.
+- On a phone, the keyboard stays open in New space and every other dialog with fields.
+- Attachments are square thumbnails in one row, with remove, upload and failed states. A tap opens a full-screen
+  preview, in the message box and in sent messages.
+
+## 3.2.0
+
+Shepherdr is now one web app, on phone, tablet and desktop, private on your tailnet. The Herdr-window layout and its
+mods are gone; the Herdr app gets one "Open Shepherdr" button.
+
+### The new app
+
+- The list: Everything on top, then your machines as headings, with groups and spaces under them. A space shows how
+  many things need you. Drag spaces into order. New space, Feedback and Settings sit at the foot.
+- Chats: Everything's chat reaches every space on every machine; each space has its own. The message box shows the
+  agent, model, effort and speed, and opens the picker.
+- The Tasks pane has two tabs. Now groups tasks under Needs you, Working, Up next and Done. Scheduled lists your
+  schedules, with when each runs, its next run and its last.
+- A task opens as a thread in the pane, with its own reply box, and can take the middle.
+- "Ready for review" is one review card, in the task, its space's chat and Everything's chat. Its button reads "Mark
+  as done and merge" on a branch and "Mark as done" otherwise. One answer clears it everywhere.
+- Screens: every chat and task has a Screen button for the agent's browser and desktop. Watch, Take over, Hand back.
+- Your own terminal in every space and task, in a drawer under the message box (Ctrl+`). An agent's own terminal is
+  behind "Switch to terminal".
+- Artifacts are real web pages. One opens in the pane with its versions, Pin and Mark up: point at a spot, then write.
+- Settings is one window: General, Agents, Tasks, Instructions, Secrets, Machines, Usage and Plugins. A space has its
+  own Agents, Tasks, Instructions and Secrets, and says "Same as Everything" or "Set here".
+- The pickers: Agent, Model and Permissions as searchable lists, read from each agent's own catalog on that machine.
+- Voice runs over the app: it opens things, sends messages and answers for you, and asks before it deletes, merges or
+  stops anything. In a call the button becomes Mute and End call.
+- Search (Ctrl+K) finds spaces, tasks and artifacts by name.
+- Every feature is a plugin. Screens, Voice, Schedules, Reactions and Terminal can be switched off in Settings ›
+  Plugins.
+
+### What is gone
+
+- The Herdr-window layout and all its mods.
+- Autopilot. A repeating schedule does that now, and a schedule can also start on an event, such as a merge.
+- Tasks at once. A task starts the moment it is asked to.
+- Automatic retry and restart. An agent that stopped stays stopped, says why, and has a Restart button.
+- The recipe format for artifacts. Old artifacts are converted to pages once, at the update.
+- The Files and Changes panels, tabs, pinned spaces, per-space Notify, usage insights and the keyboard-shortcuts page.
+
+### What carries over
+
+- Your spaces; sections become groups.
+- Tasks, schedules (the old automations), settings and secrets.
+- Each chat's history, above a "New session" line.
+
+### The update
+
+- `git pull --ff-only`, then `shepherdr update`. It waits while tasks are working and names them; `--force` switches
+  anyway.
+- It takes out what 3.1 put in the Herdr app. A file you changed there is backed up first.
+- If Shepherdr's layout was selected in Herdr, pick another one there.
+- Shepherdr's agents now run in their own herdr-core session. They no longer show in the Herdr app, and terminals
+  opened in the Herdr app don't show in Shepherdr.
+- Settings from 3.1 with no row in the new window still apply. [Settings](docs/settings.md) lists them.
+
+### For people who changed the window
+
+- Mods removed (28): accept-card, artifacts, chat, chat-call, chat-image, chat-models, chat-react, confirm-chat,
+  coordinator, jump, keybinds, machine-add-chat, menu-tasks, new-menu-tasks, newspace, pane-chat, prompt-chat,
+  shepherdr-settings, spaces-chat, tabs-tasks, task-artifacts, task-browser, task-pr, tasks, tasks-menu, toasts,
+  workspace-chrome-shepherdr, workspace-status-chat.
+- Layout `shepherdr` removed, with its node ids (33): root, sidebar, brand, sidebar-lists, spaces, sidebar-footer,
+  work, tabs, work-body, main, panel, panel-body, files, changes, tasks, tasks-list, tasks-thread, tasks-thread-head,
+  tasks-thread-body, tasks-thread-chat, tasks-thread-term, tasks-thread-pr, tasks-thread-browser,
+  tasks-thread-browser-host, tasks-thread-artifacts, artifacts, artifacts-list, artifacts-view, artifacts-view-head,
+  artifacts-view-body, chat-call, toasts, status.
+- `keys.json` contexts removed: global (24 keys), terminal (ctrl-v), mod:chat (3), layout:shepherdr (4).
+- New: one Herdr mod, `open-shepherdr`, and the key `global ctrl-shift-o` (only if that key is free).
+
+## 3.1.46
+
+The rest of the 21 November triage: steadier task status, a smoother ready and pull request flow, fewer Codex hangs,
+and many fixes.
+
+### Tasks
+
+- A task's status stops flapping: a Ready task stays Ready through a turn nobody asked for, or a brief wait on GitHub,
+  and a cancelled approval no longer keeps it at Needs you.
+- Mark done is in the web app's task menu, and a working task's pull request shows as a link.
+- A task whose pull request merged into another branch, or after ready, is done and frees its slot.
+- Task lists never hang on a busy list; a done task's worktree removal also stops its dev servers.
+- A task started in another worktree's folder says so instead of running in the wrong place.
+- Take back a fix that no longer applies.
+
+### Ready and pull requests
+
+- Ready can set the pull request's title and description, or open it as a draft; Accept takes it out of draft first.
+- Ready keeps what people added to the pull request description, and refuses when the task is on another branch.
+- A task built on an open pull request's branch goes on that pull request, never a second one.
+- Accept on a closed pull request just closes the task, without merging.
+- A review that's needed names what changed since the last reviewed commit.
+
+### Codex and Claude
+
+- A Codex question no card shows goes back to Codex's own prompt in seconds, instead of hanging for half an hour.
+- A Codex worker's own tools stop asking for permission; finished helpers end.
+- Telling the Assistant something ends within a minute and always says whether it got through.
+- A Claude worker never starts in don't-ask mode by default; it asks on its card.
+- The Claude reviewer runs with the worker's own profile and can no longer get stuck on a start screen.
+- Claude sessions are found under a custom config folder, and a task a restart left in a plain shell says it needs a
+  resume.
+
+### Assistants and other machines
+
+- A task's news goes only to its own space's Assistant; the home overview keeps only what needs you.
+- Autopilot takes a space by name, and Shepherdr says when Other machines or Autopilot is switched off.
+- Helpers find their tools on a bare PATH, Windows machines say they're unsupported, and the web app works with
+  macOS 15.
+
+### Browser, artifacts and chat
+
+- The task browser stays while a Done task's agent still uses it, says when Herdr closed it, and gives up on a page that
+  never loads.
+- Line charts put their labels where they belong.
+- A Mark up note sent while the agent asks a question waits and goes once it's answered.
+- On Linux, attaching a file works without extra Python packages; on macOS, a dragged screenshot no longer vanishes.
+
+## 3.1.45
+
+A big catch-up: more control over how tasks start and finish, a smarter merge queue, steadier Codex, and many fixes.
+
+### Tasks
+
+- Give a task, or a whole space, extra Claude Code or Codex flags (like `--advisor opus`). Only real flags are taken;
+  they show on the chat's model button and survive restarts.
+- A space can run a setup command in each new worktree before its agent starts (Settings → Tasks). If it fails, the
+  task waits and says why.
+- A space can run a command when a task is accepted, for cleanup. If it fails, the task stays Done and says Cleanup
+  failed.
+- A task can take over a pull request that's already open instead of opening a second one.
+- When the disk is full, the hold names the biggest folders.
+- Worktrees get a plain package.json at their root, so tools there stop tripping.
+
+### Review and Accept
+
+- The Accept card shows the task's Markdown documents, in the window and the web app.
+- Accept no longer gives up after 30 seconds on a slow merge.
+- A reviewed task that only took in a newer main keeps its review and spends no extra round.
+- Merge after checks waits only on the checks main requires.
+
+### Merge queue
+
+- When main or one check breaks many pull requests, you get one alert, not one per task, and the innocent ones go back
+  in once.
+- A pull request in the queue is taken out to push new work and goes back once its checks pass. One that conflicts, or
+  just failed its group, is never queued again as it is.
+
+### Assistants and Autopilot
+
+- On the web, a new Assistant shows its model before your first message, and you can change it there.
+- Autopilot's wakes are shorter, don't repeat task news, and wait while you're typing in the chat.
+- Autopilot no longer lists tasks that merge themselves as waiting on you.
+- A machine's news no longer goes to a home Assistant that can't reach it.
+- The Assistant chains tasks that touch the same files, so they don't trip over each other.
+
+### Codex
+
+- Codex chats no longer get mixed up with Codex's own helper agents, or lost behind its start screens.
+- Switching to Codex keeps the permission mode; the reviewer finds Codex installed with nvm; a busy Codex is waited for.
+
+### Artifacts
+
+- Table cells take links, bold and code.
+- Form fields can start on a chosen value.
+- Artifact preview works on every machine and is locked with a token.
+
+### Machines
+
+- After the network changes (like Tailscale coming back), machines reconnect right away instead of waiting.
+- Serve stops on time and says plainly when it's off.
+
+### Web and phone
+
+- Voice on a locked phone can do everything it can unlocked, with the same spoken yes.
+- Decline on the web app's secret card.
+- Big task lists load faster in the panels.
+
+### Fixes
+
+- 24 smaller fixes from an audit: link actions, artifact checks, Find machines' cooldown, Autopilot marks, Restart
+  Assistant and more.
+
+## 3.1.44
+
+A small release: Codex's newest models, and a crash fix for updates.
+
+### Models
+
+- Codex's GPT-6.2 Sol and Astra are in the model menus, in the window, the web app and Settings. Update Codex to get
+  them.
+- Where Codex offers it, an Ultrafast switch sits next to Fast, and you can flip it while the agent runs.
+
+### Updates
+
+- The task helper (`herdr-task`) no longer breaks with a zip error when an update lands while it runs.
+
+## 3.1.43
+
+A tiny fix: Needs you shows only tasks.
+
+### Needs you
+
+- What belongs to no task, like an Assistant's question card, a sign-in helper's "Finish sign-in", a memory warning or
+  a failed automation, no longer shows in the Tasks panel, its counts or the phone and watch app's Needs you. You still
+  get their pop-ups and pushes, and a failed automation still says so in Automations. A task's helper alert now shows
+  on that task's row.
+
+## 3.1.42
+
+A tiny fix: the Tasks panel lists only tasks again.
+
+### Needs you
+
+- Assistants' new messages no longer show in the Tasks panel, its badge or the phone and watch app's Needs you. They
+  stay in Chat, with its own unread dots. Tasks that wait on you and an Assistant's question cards still show.
+
+## 3.1.41
+
+A small release: what needs you is the same everywhere, and a call keeps going when your phone locks.
+
+### Needs you
+
+- The Tasks panel, the counts in the sidebar and header, the app icon's number and the phone and watch app now all use
+  one rule for what needs you, so a "2 need you" on your phone always matches what the Tasks panel lists.
+
+### Voice
+
+- A call can carry on in your pocket: hand it from the web page to the Shepherdr Wake app and keep talking with the
+  phone locked. The page shows Carrying on in your pocket, with Take it back.
+- On a locked phone the call is for talking only: the agent can still pass on messages for you, but it takes no actions
+  and shows no secrets or settings. Unlock the phone for those.
+
+## 3.1.40
+
+A tiny fix for the phone and watch app: the number by each section now always matches what it lists.
+
+### Phone and watch
+
+- The Needs you number in the phone and watch app now counts everything listed under it, including an Assistant's
+  unread message and an agent's alert, so the number and the list never disagree.
+- The app shows its sections in the same order and with the same names as the web app's Tasks panel.
+
+## 3.1.39
+
+A small release for the phone and watch app: it stays up to date with little data, and an alert never buzzes twice.
+
+### Phone and watch
+
+- The phone and watch app gets a small live feed of what needs you, what's ready and what's working, sent only when
+  that changes. It uses a tiny part of the data the full web page needs.
+- A device that shows Shepherdr's alerts itself no longer also gets the web page's notification, so one alert buzzes
+  once. If that app loses its link for more than 2 minutes, the web notifications take over again.
+- Tapping an alert in the app can open it right in the Shepherdr page you already have open on that device.
+
+### Alerts
+
+- In the phone and watch app, an agent's alert shows for 15 minutes at most, and goes once its task is done.
+- A low-memory alert clears itself once the machine has enough memory again, instead of staying for days.
+- Tapping a notification about a task that's ready opens its Accept card in the page you have open.
+
+## 3.1.38
+
+A small release: answer your agents straight from a notification on your phone or watch, and fewer false alarms from
+automations that watch another machine.
+
+### Notifications
+
+- A notification can carry one button: Accept on a task that's ready, the first choice on an agent's question (like
+  "Yes"), or Reply to type an answer to an Assistant or an agent. Tap the notification itself for everything else.
+- After a button, the notification says what happened: Accepted, Answered, Sent, or Already handled if you did it
+  elsewhere first.
+- An Assistant's new message shows its own words in the notification instead of "Tap to read it".
+- Notifications are short enough to read on a watch.
+- A phone that turns notifications on now also hears when a task is ready for you, not only what needs you.
+
+### Automations
+
+- An automation that watches another machine no longer flags a short hiccup. Only when that machine hasn't answered
+  for 15 minutes does it need you, and it says so plainly: "Can't reach vm-b since 23:03".
+
 ## 3.1.37
 
 A small release: your phone's wake word now starts the call in the Shepherdr page you already have open on it.
