@@ -152,6 +152,8 @@ export class Proxy {
     if (!device) return navigation(req) && !socket ? page(pairPage(), 401) : no(401, "pair this device first");
 
     if (url.pathname === "/shepherdr/devices") return this.devicesRoute(req, device);
+    // 3.2's share target (main.ts answers it before its gate: a redirect that reads nothing): a paired device's goes on
+    if (path === "/share" && req.method === "POST") return next(req, srv);
     if (/^\/api\/proxy(\/|$)/.test(path)) return no(403, "only on this machine");
     const write = socket || AS_WRITE.has(path) || !READS.has(req.method);
     if (write) {

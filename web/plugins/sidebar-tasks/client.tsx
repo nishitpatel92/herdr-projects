@@ -1,38 +1,37 @@
-// Fork (nishitpatel92, FORK.md): a space's live tasks under it in the list. Under each space, its tasks that need you,
-// are at work or wait on something other than a start (Needs you, Ready, Merging, Working, Queued); never To do,
-// Scheduled, Done or archived ones. Each row has the Tasks panel's own status icon and its order, so the list never says
-// other than the panel; a tap opens the task as the panel's row does. Drawn through views.spaceTasks, which list.tsx's
-// space row draws after itself (one hook in upstream's code); switched off in Settings › Plugins, it's gone.
+// Fork (nishitpatel92, FORK.md): a space's live tasks under it in the list. Under each space, the tasks its Tasks panel
+// shows under Needs you and Working, then those of Up next that are Queued (waiting on another task or the machine's
+// limits); never To do, Scheduled, Done or archived ones. Which tasks, their groups and order are the panel's own
+// (view.ts taskInSpace, nowGroups with taskAlerts: a stopped or alerting task is under Needs you), each row has the
+// panel's status icon, dimmed as the panel's when its machine can't be reached, and a tap opens the task as the panel's
+// row does: the list never says other than the panel. Drawn through views.spaceTasks, which list.tsx's space row draws
+// after itself (one hook in upstream's code); switched off in Settings › Plugins, it's gone.
 import { definePlugin, useUI } from '@client/kernel.ts'
 import { Row } from '@client/ui.tsx'
-import { GROUPS, type Snapshot, type Task, type TaskStatus } from '@shared/types.ts'
-import type { Space } from '@shared/view.ts'
+import type { Snapshot, Task } from '@shared/types.ts'
+import { taskAlerts } from '@shared/needs-you.ts'
+import { nowGroups, placeDown, taskInSpace, type Space } from '@shared/view.ts'
 import { open } from '../tasks/client.tsx'
 import { StatusIcon } from '../tasks/icon.tsx'
 import './sidebar-tasks.css'
 
-/** the statuses shown, in the Tasks panel's order (types.ts GROUPS) */
-export const LIVE: TaskStatus[] = ['need', 'ready', 'merging', 'work', 'queued']
-const rank = (s: TaskStatus) => GROUPS.findIndex(([g]) => g === s)
-
-/** a space's live tasks: the ones it started (task.place), live and not archived, needs-you first, then the panel's
- *  order, each group by name */
+/** a space's live tasks, as its Tasks panel groups and orders them: Needs you, Working, then Up next's Queued ones */
 export function liveTasks(snap: Snapshot, placeId: string): Task[] {
-  return snap.tasks
-    .filter((t) => t.place === placeId && !t.archived && LIVE.includes(t.status))
-    .sort((a, b) => rank(a.status) - rank(b.status) || a.name.localeCompare(b.name, undefined, { numeric: true }))
+  const groups = nowGroups(snap.tasks.filter((t) => taskInSpace(t, placeId)), taskAlerts(snap))
+  const of = (name: string) => groups.find((g) => g.name === name)?.tasks ?? []
+  return [...of('Needs you'), ...of('Working'), ...of('Up next').filter((t) => t.status === 'queued')]
 }
 
-/** under: the group (or machine, "m:<key>") its space is in, section: its group's id. The rows carry their space's
- *  drag marks (data-project, -machine, -section, -drop), so they move with it, its group and its machine (drag.ts). */
-export function SpaceTasks({ snap, place, sub, under, section }: { snap: Snapshot; place: Space; sub?: boolean; under: string; section?: string }) {
+/** section: its space's group's id. The rows carry their space's drag marks (data-project, -machine, -section), so they
+ *  move with it, its group and its machine (drag.ts); not data-drop: a space dragged over them lands nowhere new. */
+export function SpaceTasks({ snap, place, sub, section }: { snap: Snapshot; place: Space; sub?: boolean; under: string; section?: string }) {
   const at = useUI((u) => u.task ?? u.max)
   const tasks = liveTasks(snap, place.id)
+  const down = !!placeDown(snap, place.id)
   return (
     <>
       {tasks.map((t) => (
-        <div className="rowx" key={t.id} data-space-task={t.id} data-project={place.id} data-machine={place.machine} data-section={section} data-drop={under}>
-          <Row lead={<StatusIcon t={t} time="none" />} label={t.name} className={sub ? 'stask sub2' : 'stask'} current={at === t.id} title={t.id} onClick={() => open(t)} />
+        <div className="rowx" key={t.id} data-space-task={t.id} data-project={place.id} data-machine={place.machine} data-section={section}>
+          <Row lead={<StatusIcon t={t} time="none" dim={down} />} label={t.name} className={['stask', sub ? 'sub2' : '', down ? 'dim' : ''].join(' ')} current={at === t.id} title={t.id} onClick={() => open(t)} />
         </div>
       ))}
     </>

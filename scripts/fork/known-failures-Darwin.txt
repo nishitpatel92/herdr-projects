@@ -4,7 +4,6 @@ a Mac's one desktop: who holds it, who waits, and the machine's own screen
 another machine's desktop and browser: started there over its link, forwarded on 127.0.0.1, taken over there
 each reason a desktop can't be shown has its own words: no display, a Mac's Screen Sharing off, its sign-in, its password
 JOBS sees the output file a job's process holds open, stops it, and reads its last lines
-test_an_update_failing_halfway_starts_the_service_again.FAIL:
 test_install.Install.test_install_again_update_uninstall
 test_install.Install.test_space_task_settings_move_to_the_repos_their_tasks_work_in
 test_install.Install.test_the_service_stops_while_files_move_and_starts_after

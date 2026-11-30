@@ -2,9 +2,11 @@
 
 A task keeps the space it was given, and the Tasks pane, the sidebar's live tasks and the labels on its agents all
 compare space ids. Given a name (`--space agent-workspace`), shepherdr-task used to keep the name, so the task showed
-under no space. Now: an id passes bare, as before, and so does "machine/id" (another machine's space, not listed
-here); a name exactly one space here has becomes that space's id; anything else fails, listing the spaces. Where the list can't be read (no herdr-core document here, a
-machine that only runs tasks), the value passes as before: there is nothing to check it against.
+under no space. Now: an id passes bare, as before, and so does "machine/id"
+(another machine's space, not listed here); a name exactly one space here has becomes that space's id; anything else
+fails, listing the spaces. Where the list is empty or can't be read (no herdr-core document here, a machine that only
+runs tasks, or one whose document lists no space of its own with a folder: launch.core_spaces leaves those out), the
+value passes as before, unchecked.
 """
 
 from .base import Fail

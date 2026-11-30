@@ -12,7 +12,10 @@ tailnet way keeps working beside it. How the fork is kept: [FORK.md](../FORK.md)
 - Everything is behind pairing: the pages, the API and the sockets. Being on the LAN or the VPN is not enough. One
   exception, as on the tailnet: an artifact's page runs in a sandboxed frame that sends no cookie, so its own files
   (`/api/artifacts/<id>/v/<n>/k/<key>/page/…`, reads only) are let in by the key in their address, an HMAC of the
-  artifact made with a secret that is new each time the service starts and only ever given to a paired app.
+  artifact made with a secret that is new each time the service starts and only ever given to a paired app. The key
+  is per artifact, not per device: a revoked device that kept a page's address can read that artifact's files until
+  the service restarts (restart it after revoking if that matters). These reads are answered by the proxy listener
+  itself, so they also skip the web-off (`SHEPHERDR_WEB=off`) and Serve-from checks the rest of the app gets.
 - The proxy listener trusts no header the client could send through the proxy. Tailscale's login header and
   `Authorization` are dropped before anything reads them, so the local token or a forged Tailscale identity grants
   nothing there.
