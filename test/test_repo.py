@@ -306,7 +306,7 @@ console.log(JSON.stringify(out));"""
         from shepherdr_task.rename import old_in
         allowed = {"mods/tasks/bin/shepherdr_task/rename.py", "core/legacy-names.js", "CHANGELOG.md", "test/test_rename.py",
                    "test/home_guard.py", "core/legacy-names.test.js", "test/test_repo.py", "docs/upgrading.md",
-                   "docs/agents-and-terms.md"}
+                   "docs/agents-and-terms.md", "FORK.md"}  # fork: FORK.md lists our commits by their subjects, old names and all
         files = subprocess.run(["git", "ls-files"], cwd=ROOT, stdout=subprocess.PIPE, universal_newlines=True).stdout.split()
         bad = []
         for rel in files:

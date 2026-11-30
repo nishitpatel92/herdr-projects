@@ -53,12 +53,12 @@ v=$(git --version | sed 's/[^0-9.]*\([0-9][0-9]*\)\.\([0-9][0-9]*\).*/\1 \2/')
 set -- $v
 [ "$1" -gt 2 ] || { [ "$1" = 2 ] && [ "$2" -ge 38 ]; } || die "git 2.38 or newer is needed (this is $(git --version))"
 
-# upstream: the Shepherdr repo (it was called herdr-projects before)
+# upstream: the Shepherdr repo (it was called herdr-projects before: old name on purpose)
 OWNER=eliasstravik/shepherdr
 OWNER=${OWNER%/*}
 url=$(git remote get-url upstream 2>/dev/null) || die "no remote named upstream: git remote add upstream https://github.com/$OWNER/shepherdr.git"
 case "$url" in
-  */$OWNER/shepherdr|*/$OWNER/shepherdr.git|*:$OWNER/shepherdr.git|*/$OWNER/herdr-projects|*/$OWNER/herdr-projects.git|*:$OWNER/herdr-projects.git) ;;
+  */$OWNER/shepherdr|*/$OWNER/shepherdr.git|*:$OWNER/shepherdr.git|*/$OWNER/herdr-projects|*/$OWNER/herdr-projects.git|*:$OWNER/herdr-projects.git) ;;   # old name on purpose
   *) die "the upstream remote is $url, not $OWNER's Shepherdr" ;;
 esac
 

@@ -77,6 +77,9 @@ fi
 bun run build > "$work/build.log" 2>&1 || { tail -20 "$work/build.log"; bad "bun run build"; }
 
 step "the built demo in headless Chrome (taps big enough, newest line in view, dictation and the call in the box)"
+# CI's runner has Chrome on /usr/bin; a Mac has it as an app (Playwright runs it on a throwaway profile)
+mac_chrome="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+[ -n "${CHROME:-}" ] || [ ! -x "$mac_chrome" ] || export CHROME="$mac_chrome"
 for c in tap-check scroll-check dict-check; do
   bun "web/demo/$c.ts" > "$work/$c.log" 2>&1 && echo "$c: ok" || { tail -20 "$work/$c.log"; bad "web/demo/$c.ts"; }
 done

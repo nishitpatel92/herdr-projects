@@ -69,12 +69,12 @@ class ProxyCommands(unittest.TestCase):
 
 class Shipped(unittest.TestCase):
     def test_a_web_install_ships_the_proxy_files(self):
-        """The installer ships every non-test service file (bin/shepherdr service_items): ours go with no change to it."""
+        """The installer ships every non-test service file (bin/shepherdr share_items): ours go with no change to it."""
         with open(SHEPHERDR) as f:
             src = f.read()
         ns = {"__name__": "shepherdr_under_test", "__file__": SHEPHERDR}
         exec(compile(src, SHEPHERDR, "exec"), ns)
-        dests = {d for _, d, _ in ns["service_items"](ROOT)}
+        dests = {d for _, d, _ in ns["share_items"](ROOT)}
         for f in ("devices.ts", "proxy.ts", "proxy-pages.ts", "proxy-cli.ts"):
             self.assertIn(f".local/share/shepherdr/service/{f}", dests)
         self.assertFalse(any(d.endswith(".test.ts") for d in dests))
