@@ -9,7 +9,10 @@ tailnet way keeps working beside it. How the fork is kept: [FORK.md](../FORK.md)
 
 - Only a **paired device**. A device pairs once with a one-time code (6 characters, works once, for 5 minutes) and then
   carries a long-lived cookie (400 days). Each device can be revoked on its own; its cookie stops working at once.
-- Everything is behind pairing: the pages, the API and the sockets. Being on the LAN or the VPN is not enough.
+- Everything is behind pairing: the pages, the API and the sockets. Being on the LAN or the VPN is not enough. One
+  exception, as on the tailnet: an artifact's page runs in a sandboxed frame that sends no cookie, so its own files
+  (`/api/artifacts/<id>/v/<n>/k/<key>/page/…`, reads only) are let in by the key in their address, an HMAC of the
+  artifact made with a secret that is new each time the service starts and only ever given to a paired app.
 - The proxy listener trusts no header the client could send through the proxy. Tailscale's login header and
   `Authorization` are dropped before anything reads them, so the local token or a forged Tailscale identity grants
   nothing there.
@@ -96,6 +99,11 @@ Caddy passes the `Host` and `Origin` headers through as they came, which the che
 Serve from ([web.md](web.md)) moves which machine serves the web app. The link it shows is the serving machine's own:
 its proxy link when that machine has `proxy.json`, else its tailnet link, else none. Proxy mode is not set up on the
 other machine by the move: run `shepherdr web proxy setup` there yourself (and point the proxy at it).
+
+## What only the tailnet has
+
+"Open as page" for a view's link to a server on its agent's machine (3.2) shares that page on its own tailnet port,
+which the proxy does not reach: it stays tailnet-only.
 
 ## Not checked here
 
