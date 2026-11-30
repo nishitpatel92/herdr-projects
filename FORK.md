@@ -3,10 +3,9 @@
 Our pinned Shepherdr: upstream ([eliasstravik/shepherdr](https://github.com/eliasstravik/shepherdr)) at one release
 tag, plus a small set of our own commits. They add **proxy mode**: the web app reached through our own reverse proxy
 (Caddy on a home server, over the home LAN and WireGuard) instead of Tailscale, with each device paired once
-([docs/web-proxy.md](docs/web-proxy.md)); **live tasks in the list**: under each space in the web app's list, its tasks
-that need you, work or wait (Needs you, Ready, Merging, Working, Queued; not To do, Scheduled or Done), a tap opening
-the task; and **`--space` by name**: shepherdr-task keeps a space's id when given its name. Everything else is
-upstream's.
+([docs/web-proxy.md](docs/web-proxy.md)); **live tasks in the list**: under each space in the web app's list, what its
+Tasks panel shows under Needs you and Working, then its Queued tasks (never To do, Scheduled or Done), a tap opening the
+task; and **`--space` by name**: shepherdr-task keeps a space's id when given its name. Everything else is upstream's.
 
 pin: v3.2.29
 
@@ -27,6 +26,7 @@ Refreshed by `scripts/fork/sync.sh` on each sync, or by `scripts/fork/sync.sh --
 on its own (a commit that touches only FORK.md is not listed). `scripts/fork/check.sh` fails when the list is out of date.
 
 <!-- commits:start -->
+- 18a361ca Review round 1: the sidebar takes the Tasks panel's own groups (stopped, alerting, accepting, a task in its folder), dims for an unreachable machine, no drop line on task rows; the share target through the proxy; docs on the keyed reads' limits; check.sh reads only unittest's own FAIL lines
 - 8e8062c8 known-failures-Darwin.txt remade on the pure v3.2.29 tag; the demo checks go through the known list too
 - f9812d7c Fork tests on 3.2: the installer's share_items; FORK.md and sync.sh's old repo name allowed by test_repo's old-names rule; check.sh finds a Mac's Chrome for the demo checks
 - a5839214 docs/web-proxy.md: artifact page files let in by their key; Open as page stays tailnet-only
@@ -73,8 +73,8 @@ the rows, the tap; its CSS and test); `--space` by name: `mods/tasks/bin/shepher
 
 `service/proxy.ts` follows upstream's `gate()` (`service/auth.ts`) and the paths `service/main.ts` serves: on a sync, read
 upstream's changes to both and keep the proxy's own rules in step (its sockets, the GETs checked as writes, what passes
-cross-site). 3.2 added the screen and desktop sockets, the glance feed and the chat's GETs as writes, and an artifact
-page's keyed files.
+cross-site). 3.2 added the screen and desktop sockets, the glance feed and the chat's GETs as writes, an artifact
+page's keyed files, and the share target (`POST /share`).
 
 ## The check
 
