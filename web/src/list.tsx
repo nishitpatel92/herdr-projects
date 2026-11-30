@@ -467,7 +467,7 @@ function SpaceRow({ snap, p, sub, under, siblings, section }: { snap: Snapshot; 
   const tilde = isTilde(snap, p)
   const fresh = at !== p.id && spaceUnread(snap, p)
   return (
-    <div className="rowx" data-project={p.id} data-section={section} data-machine={p.machine} data-drop={under} onPointerDown={dragSpace(snap, p, under, siblings)}>
+    <><div className="rowx" data-project={p.id} data-section={section} data-machine={p.machine} data-drop={under} onPointerDown={dragSpace(snap, p, under, siblings)}>
       <Row lead={<SpaceIcon snap={snap} id={p.id} />} label={tilde ? '~' : p.name} {...(tilde ? { 'aria-label': spaceLabel(snap, p.id) } : {})} className={[sub ? 'sub' : '', dim ? 'dim' : '', fresh ? 'unread' : ''].join(' ')} current={at === p.id} end={<Cnt n={n} />} onClick={() => go(p.id)} />
       <IB
         icon="dots"
@@ -480,6 +480,8 @@ function SpaceRow({ snap, p, sub, under, siblings, section }: { snap: Snapshot; 
         }}
       />
     </div>
+    {registry.views.spaceTasks && <registry.views.spaceTasks snap={snap} place={p} sub={sub} under={under} section={section} />}{/* fork: FORK.md */}
+    </>
   )
 }
 

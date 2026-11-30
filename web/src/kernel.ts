@@ -108,6 +108,7 @@ export interface Registry {
     tile?: FC<{ id: string }>
     /** search: one box for spaces, tasks and artifacts */
     search?: FC<{ close: () => void }>
+    /** fork (FORK.md): under a space's row in the list, its live tasks (sidebar-tasks) */ spaceTasks?: FC<{ snap: Snapshot; place: Space; sub?: boolean; under: string; section?: string }>
     /** the picker row a dialog shows for an agent choice lives in picker.tsx; the settings window in settings.tsx */
   }
   /** buttons at the right of a chat's header, in order: Artifacts, Tasks (Tasks last: it opens where its pane's Close lands). Terminal and Screen are rows of the space's
