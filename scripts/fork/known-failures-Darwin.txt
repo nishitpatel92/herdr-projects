@@ -47,3 +47,4 @@ test_shepherdr_task.TaskFlow.test_a_running_task_keeps_its_briefs_review
 test_shepherdr_task.TaskFlow.test_reviewed_spends_no_round_on_a_clean_merge
 test_shepherdr_task.TaskFlow.test_the_same_own_changes_on_a_newer_base_need_no_round
 the Desktop tab starts an agent's own display by itself, says so meanwhile, and again after it stopped
+test_install.Install.test_an_update_failing_halfway_starts_the_service_again
