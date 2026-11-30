@@ -81,7 +81,8 @@ step "the built demo in headless Chrome (taps big enough, newest line in view, d
 mac_chrome="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 [ -n "${CHROME:-}" ] || [ ! -x "$mac_chrome" ] || export CHROME="$mac_chrome"
 for c in tap-check scroll-check dict-check; do
-  bun "web/demo/$c.ts" > "$work/$c.log" 2>&1 && echo "$c: ok" || { tail -20 "$work/$c.log"; bad "web/demo/$c.ts"; }
+  if bun "web/demo/$c.ts" > "$work/$c.log" 2>&1; then echo "$c: ok"
+  else tail -20 "$work/$c.log"; echo "web/demo/$c.ts" > "$work/$c.fail"; judge "web/demo/$c.ts" "$work/$c.fail"; fi
 done
 
 step "shell scripts parse"
