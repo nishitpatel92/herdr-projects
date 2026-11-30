@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { place, queueReason, reportOf, estimated, order, ago, autoPrefix, refOf, taskKey, matches, busyAgain, secondLine, leftOf, ORDER, STATUS, WORKING_AGAIN, GRACE_MS, fromLine, autoWhere, inSpace, holdingItems } from "./tasks.js";
+import { place, queueReason, reportOf, ownReport, estimated, order, ago, autoPrefix, refOf, taskKey, matches, busyAgain, secondLine, leftOf, ORDER, STATUS, WORKING_AGAIN, GRACE_MS, fromLine, autoWhere, inSpace, holdingItems } from "./tasks.js";
 import { REASONS, fit } from "./needs.js";
 
 const NOW = 1_800_000_000_000;
 const list = (tasks, more = {}) => ({ slug: "dev-x", prefix: "X", folder: "/f", machine: null, tasks, ...more });
 const at = (task, live = [], loaded = true) => place(list([task]), task, { live, loaded, now: NOW });
 
-describe("a task's status (as herdr-task's task_status)", () => {
+describe("a task's status (as shepherdr-task's task_status)", () => {
   test("#1040: out of review rounds needs you at once, also after a conflict its agent was on", () => {
     const task = { id: 1, state: "running", started: NOW - 3600000, attention: "Conflicts with main", attention_at: NOW - 600000,
       progress: { text: "Merging main in", set: NOW - 300000 } };
@@ -20,7 +20,7 @@ describe("a task's status (as herdr-task's task_status)", () => {
   test("todo, queued and done come from the record", () => {
     for (const s of ["todo", "queued", "done"]) expect(at({ id: 1, state: s }).section).toBe(s);
   });
-  test("an agent asking makes it need you, with herdr-task's words when it has them", () => {
+  test("an agent asking makes it need you, with shepherdr-task's words when it has them", () => {
     expect(at({ id: 1, state: "running" }, [{ address: "t1", status: "blocked" }])).toMatchObject({ section: "needs", needs: "asks", why: REASONS.question });
     expect(at({ id: 1, state: "running", waits: "Pick a colour" }, [{ address: "t1", status: "blocked" }]).why).toBe("Pick a colour");
   });
@@ -55,6 +55,7 @@ describe("a task's status (as herdr-task's task_status)", () => {
     expect(at({ id: 1, state: "ready", auto_merge: "checks", pr: { number: 3, needs_approval: true } })).toMatchObject({ section: "working", why: "Merges once it's approved" });
     expect(at({ id: 1, state: "ready", merge_requested: true }, [{ address: "t1", status: "working" }])).toMatchObject({ section: "working", why: "Merging" });
     expect(at({ id: 1, state: "ready", auto_merge: true, pr: { number: 3 } })).toMatchObject({ section: "working", why: "Merges once its checks pass" });
+    expect(at({ id: 1, state: "ready", auto_merge: "auto", pr: { number: 3 } })).toMatchObject({ section: "working", why: "Merging" });
   });
   test("a pull request whose checks still run is Working, then Ready (SHEP-175)", () => {
     const idle = [{ address: "t1", status: "idle", since: NOW - 600_000 }];
@@ -73,11 +74,15 @@ describe("a task's status (as herdr-task's task_status)", () => {
 });
 
 test("why a queued task waits", () => {
-  const l = list([{ id: 1, state: "running" }, { id: 2, state: "queued", after: [1] }, { id: 3, state: "queued" }], { config: { max_running: 1 } });
-  expect(queueReason(l, l.tasks[1], 1)).toBe("after X-1");
-  expect(queueReason(l, l.tasks[2], 1)).toBe("Waits: 1 task is running here");
-  expect(queueReason(l, { id: 4, state: "queued", held: "vm-a's memory is 92% full" }, 0)).toBe("Waits: vm-a's memory is 92% full");
-  expect(queueReason(l, { id: 4, state: "queued" }, 0)).toBe("Starts soon");
+  const l = list([{ id: 1, state: "running", title: "Add the route" }, { id: 2, state: "queued", after: [1] }, { id: 3, state: "queued" }]);
+  // SHEP-322: by title, never by key
+  expect(queueReason(l, l.tasks[1])).toBe('after "Add the route"');
+  expect(queueReason(l, { id: 5, state: "queued", after_ext: [{ ref: "vm:WEB-2", machine: "vm", state: "running" }, { ref: "WEB-3", title: "Docs", state: "todo" }] }))
+    .toBe('after a task on vm, "Docs"');
+  // 3.2: nothing waits for room, however many run in its folder (a stored tasks.max_running is ignored)
+  expect(queueReason({ ...l, config: { max_running: 1 } }, l.tasks[2])).toBe("Starts soon");
+  expect(queueReason(l, { id: 4, state: "queued", held: "vm-a's memory is 92% full" })).toBe("Waits: vm-a's memory is 92% full");
+  expect(queueReason(l, { id: 4, state: "queued" })).toBe("Starts soon");
 });
 
 test("what the agent last said, with minutes from its very first estimate", () => {
@@ -87,6 +92,10 @@ test("what the agent last said, with minutes from its very first estimate", () =
   expect(reportOf(task({ text: "Writing tests", done: 40, at: NOW }), "working", null, NOW).left).toBeNull();
   expect(reportOf(task({ text: "x" }), "ready", null, NOW)).toBeNull();
   expect(reportOf(task(null), "working", { pct: 30, msg: "own words" }, NOW)).toMatchObject({ text: "own words", done: 30 });
+  // both sources in step (SHEP-321): the newer gives the %
+  expect(reportOf(task({ text: "x", done: 40, at: NOW - 5 }), "working", { pct: 70, msg: null, at: NOW }, NOW).done).toBe(70);
+  expect(reportOf(task({ text: "x", done: 40, at: NOW }), "working", { pct: 70, msg: null, at: NOW - 5 }, NOW).done).toBe(40);
+  expect(reportOf(task({ text: "x", at: NOW }), "working", { pct: 70, msg: null, at: NOW - 5 }, NOW).done).toBe(70);
   expect(estimated({ left: 1 })).toBe(true);
   expect(estimated({ done: 50 })).toBe(false);
 });
@@ -105,11 +114,18 @@ test("order, words and keys", () => {
   expect(fit("one two three four five six seven eight nine ten eleven")).toBe("one two three four five six seven eight…");
 });
 
-// The same cases herdr-task's busy_again() passes (test/test_herdr_task.py).
+// The same cases shepherdr-task's busy_again() passes (test/test_shepherdr_task.py).
 const back = JSON.parse(readFileSync(new URL("./back-to-work.cases.json", import.meta.url), "utf8"));
 
-describe("a Ready task back at work (as herdr-task's busy_again)", () => {
+describe("a Ready task back at work (as shepherdr-task's busy_again)", () => {
   for (const c of back.cases) test(c.name, () => expect(busyAgain(c.task, c.live, back.now)).toBe(c.expect));
+  test("#1082: a turn nobody asked for (shepherdr-task's unasked_turn) keeps it Ready", () => {
+    const task = { state: "ready", ready_at: back.now - 60000, ready_turns: { t1: 5 }, unasked_turn: true };
+    const live = [{ address: "t1", status: "working", turn: 5, role: "worker" }];
+    expect(busyAgain(task, live, back.now)).toBe(false);
+    expect(busyAgain({ ...task, unasked_turn: undefined }, live, back.now)).toBe(true);
+    expect(place(list([{ id: 7, ...task }]), { id: 7, ...task }, { live, now: back.now }).section).toBe("ready");
+  });
   test("it shows Working, saying so, with no Ready line", () => {
     const task = { id: 7, state: "ready", ready_at: back.now - 600_000, ready_turns: { t1: 5 } };
     const p = place(list([task]), task, { live: [{ address: "t1", status: "working", turn: 5 }], now: back.now });
@@ -128,11 +144,11 @@ describe("a Ready task back at work (as herdr-task's busy_again)", () => {
 });
 
 // A task with a problem (failing checks) its agent is on: Working; nobody on it: Needs you (SHEP-8). The same
-// cases herdr-task's task_status() passes (test/test_herdr_task.py).
+// cases shepherdr-task's task_status() passes (test/test_shepherdr_task.py).
 const onIt = JSON.parse(readFileSync(new URL("./on-it.cases.json", import.meta.url), "utf8"));
 const grace = JSON.parse(readFileSync(new URL("./grace.cases.json", import.meta.url), "utf8"));
 
-describe("a problem someone is on (as herdr-task's on_it)", () => {
+describe("a problem someone is on (as shepherdr-task's on_it)", () => {
   for (const c of onIt.cases) test(c.name, () => {
     const task = { id: 7, ...c.task };
     const p = place(list([task]), task, { live: c.live, now: onIt.now });
@@ -141,8 +157,8 @@ describe("a problem someone is on (as herdr-task's on_it)", () => {
   });
 });
 
-// SHEP-133: a short grace before Needs you (core/grace.cases.json, which herdr-task's tests read too).
-describe("a short grace before Needs you (as herdr-task's GRACE_MS)", () => {
+// SHEP-133: a short grace before Needs you (core/grace.cases.json, which shepherdr-task's tests read too).
+describe("a short grace before Needs you (as shepherdr-task's GRACE_MS)", () => {
   for (const c of grace.cases) test(c.name, () => {
     const task = { id: 7, ...c.task };
     const p = place(list([task]), task, { live: c.live, now: grace.now });
@@ -152,11 +168,11 @@ describe("a short grace before Needs you (as herdr-task's GRACE_MS)", () => {
   });
   test("the grace is the same on both sides", () => {
     expect(GRACE_MS).toBe(20000);
-    expect(readFileSync(new URL("../mods/tasks/bin/herdr_task/agents.py", import.meta.url), "utf8")).toContain("GRACE_MS = 20_000");
+    expect(readFileSync(new URL("../mods/tasks/bin/shepherdr_task/agents.py", import.meta.url), "utf8")).toContain("GRACE_MS = 20_000");
   });
 });
 
-// SHEP-38: a task that starts by itself at a time (herdr-task --at / --in) is Scheduled: its row says when ("Starts
+// SHEP-38: a task that starts by itself at a time (shepherdr-task --at / --in) is Scheduled: its row says when ("Starts
 // Today 18:00"), its time until then under its mark ("6h"), the next to start first.
 test("a scheduled task says when it starts", () => {
   const now = new Date(2026, 10, 5, 12, 0).getTime(); // a Thursday, noon
@@ -241,4 +257,13 @@ describe("Needs-you items the task's own status has moved past (SHEP-195)", () =
     const items = [item("check", { ref: "X-9" }), item("blocked", { terminal: "t1" }), item("provider")];
     expect(holdingItems(items, truthOf(done))).toHaveLength(3);
   });
+});
+
+test("the % a terminal reports itself, as hc keeps it (OSC 7501 status.progress) or the older Herdr's report", () => {
+  expect(ownReport({ status: { state: "working", progress: 42, msg: "Building" }, status_ms: 5 })).toEqual({ pct: 42, msg: "Building", at: 5 });
+  expect(ownReport({ report: { progress: 30 } })).toEqual({ pct: 30, msg: null, at: null });
+  expect(ownReport({ status: { state: "working", progress: 250 } }).pct).toBe(100);
+  expect(ownReport({ status: { state: "working" } })).toBeNull();
+  expect(ownReport({ status: null })).toBeNull();
+  expect(ownReport(undefined)).toBeNull();
 });

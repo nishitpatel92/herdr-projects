@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { spacesFromDoc, spaceName, tilde, sharedNames, gitTail, inOrder, withOrder, keptOrder, machinesInOrder, byMachineOrder, withMachineOrder, machineOrderOf } from "./spaces.js";
+import { assistantOf, lastAssistantOf, spacesFromDoc, spaceName, tilde, sharedNames, gitTail, inOrder, withOrder, keptOrder, machinesInOrder, byMachineOrder, withMachineOrder, machineOrderOf } from "./spaces.js";
 
 test("two spaces with one name on a machine each show their folder, from ~ (the sidebar's rows, both sides)", () => {
   // built, so the repo's no-home-paths rule has nothing to find
@@ -80,4 +80,59 @@ test("another machine's tab keeps one machine on its terminals, as written or no
   expect(s.tabs[0].terminals).toEqual(["box/t6", "box/t7"]);
   // this machine's own: as written
   expect(spacesFromDoc(doc, null)[0].tabs[0].terminals).toEqual(["box/t6", "t7"]);
+});
+
+test("an ended assistant stays visible until a new one starts", () => {
+  const space = { id: "sp1", machine: null };
+  const old = { address: "t1", state: "ended", labels: { "shepherdr.role": "coordinator", "shepherdr.coordinator.space": "sp1" } };
+  const live = { ...old, address: "t2", state: "live" };
+  expect(lastAssistantOf(space, [old])).toEqual(old);
+  expect(lastAssistantOf(space, [old, live])).toEqual(live);
+  const newer = { ...old, address: "t3", created_ms: 200 };
+  expect(lastAssistantOf(space, [newer, { ...old, created_ms: 100 }])).toEqual(newer);
+});
+
+test("a space whose Assistants all finished has none to send to (SHEP-297)", () => {
+  const space = { id: "box/sp1", machine: "box" };
+  const gone = { address: "box/t1", state: "finished", created_ms: 100, labels: { "shepherdr.role": "coordinator", "shepherdr.coordinator.space": "sp1" } };
+  const later = { ...gone, address: "box/t2", created_ms: 200 };
+  expect(assistantOf(space, [gone, later])).toBeNull();
+  // its chat still reads the latest one
+  expect(lastAssistantOf(space, [gone, later])).toEqual(later);
+  // a live one is the one, older or not
+  const live = { ...gone, address: "box/t0", state: "live", created_ms: 50 };
+  expect(assistantOf(space, [gone, live, later])).toEqual(live);
+  // another machine's, or another space's, never
+  expect(assistantOf(space, [{ ...live, address: "t0" }, { ...live, labels: { ...live.labels, "shepherdr.coordinator.space": "sp2" } }])).toBeNull();
+});
+
+test("folders compare as one path, and Everything is always the same one of two home spaces (SHEP-296)", async () => {
+  const { folderKey, sameFolder, everythingOf } = await import("./spaces.js");
+  const home = ["", "home", "u"].join("/");
+  expect(folderKey("~/", home)).toBe(home);
+  expect(folderKey(`${home}//`, home)).toBe(home);
+  expect(folderKey("/", home)).toBe("/");
+  expect(sameFolder("~/dev/app/", `${home}/dev/app`, home)).toBe(true);
+  expect(sameFolder(`${home}/dev`, `${home}/dev/app`, home)).toBe(false);
+  expect(sameFolder("", "", home)).toBe(false);
+  const a = { id: "spz", folder: `${home}/`, machine: null }, b = { id: "home", folder: home, machine: null }, c = { id: "spa", folder: home, machine: null };
+  const vm = { id: "sp0", folder: home, machine: "vm" };
+  expect(everythingOf([vm, a, b, c], home)).toBe(b);
+  expect(everythingOf([c, b, a].reverse(), home)).toBe(b);
+  expect(everythingOf([a, c, vm], home)).toBe(c);
+  expect(everythingOf([c, a], home)).toBe(c);
+  expect(everythingOf([vm], home)).toBe(null);
+});
+
+test("this computer's own ~ space is the other one in Everything's folder, never Everything (3.2.8)", async () => {
+  const { everythingOf, tildeOf } = await import("./spaces.js");
+  const home = ["", "home", "u"].join("/");
+  const every = { id: "home", folder: home, machine: null }, tilde = { id: "tilde", folder: `${home}/`, machine: null };
+  const made = { id: "spa", folder: home, machine: null }, vm = { id: "sp0", folder: home, machine: "vm" }, dev = { id: "spb", folder: `${home}/dev`, machine: null };
+  expect(tildeOf([tilde, every, vm, dev], home)).toBe(tilde);
+  expect(everythingOf([tilde, every], home)).toBe(every);
+  expect(tildeOf([every, made, tilde], home)).toBe(tilde);
+  expect(tildeOf([every, made], home)).toBe(made);
+  expect(tildeOf([every, vm, dev], home)).toBe(null);
+  expect(tildeOf([], home)).toBe(null);
 });

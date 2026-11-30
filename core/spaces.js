@@ -1,18 +1,18 @@
 // Spaces as the person knows them: each machine's spaces (Herdr's own layout document, "herdr-app", per
 // machine), each with its tabs, its Assistant (the live coordinator terminal labelled for it) and whether that
-// Assistant has something new (unread: the core label herdr.chat.read, the same on every device). The window
+// Assistant has something new (unread: the core label shepherdr.chat.read, the same on every device). The window
 // gets spaces from Herdr (spaces()); the service and the web app build them here from the same documents.
 // Shared core: the source is core/spaces.js; bin/sync-shared copies it into the mods in lib/COPIES.
 
-export const READ = "herdr.chat.read";
+export const READ = "shepherdr.chat.read";
 export const machineOf = (address) => (String(address).includes("/") ? String(address).split("/")[0] : null);
 
-// The chat pane an agent is parked behind: its core label herdr.chat. Like every label, it holds the id its own
+// The chat pane an agent is parked behind: its core label shepherdr.chat. Like every label, it holds the id its own
 // machine gives the pane (no "<machine>/" in front), so every window and the service read the same pane whatever
 // they call that machine. A window that wrote its own "<machine>/<pane>" made another window miss the pane and
 // end the agent as one whose chat had closed (#761).
-export const CHAT = "herdr.chat";
-// What goes in herdr.chat for a chat pane (an app id: "<machine>/<pane>" for another machine's).
+export const CHAT = "shepherdr.chat";
+// What goes in shepherdr.chat for a chat pane (an app id: "<machine>/<pane>" for another machine's).
 export const chatLabel = (pane) => (pane ? String(pane).split("/").pop() : "");
 // The chat pane a terminal is parked behind, as this window's app id (null: none). A label an earlier version
 // wrote with a machine in front reads the same.
@@ -24,11 +24,22 @@ export function chatPane(k) {
 }
 
 // A space's Assistant: the live coordinator terminal labelled for it, on the space's machine (labels hold that
-// machine's own ids, without the "<machine>/" an app id has).
+// machine's own ids, without the "<machine>/" an app id has). null when none runs: one that ended (killed, crashed,
+// exited) is never the agent a message goes to (SHEP-297: a send went to it and failed "That agent isn't running.").
 export function assistantOf(space, ts) {
+  return assistantsOf(space, ts).find((k) => k.state === "live") ?? null;
+}
+
+// The terminal a space's chat reads: its live Assistant, else the latest that ended (its chat's history and unread
+// mark stay until a new one starts; a message to it starts one again: service/actions.ts).
+export function lastAssistantOf(space, ts) {
+  return assistantOf(space, ts) ?? assistantsOf(space, ts).reduce((latest, k) => !latest || (Number(k.created_ms) || 0) >= (Number(latest.created_ms) || 0) ? k : latest, null);
+}
+
+function assistantsOf(space, ts) {
   const id = String(space.id).split("/").pop();
-  return ts.find((k) => k.state === "live" && k.labels?.["herdr.role"] === "coordinator"
-    && k.labels?.["herdr.coordinator.space"] === id && machineOf(k.address) === (space.machine ?? null)) ?? null;
+  return ts.filter((k) => k.labels?.["shepherdr.role"] === "coordinator"
+    && k.labels?.["shepherdr.coordinator.space"] === id && machineOf(k.address) === (space.machine ?? null));
 }
 
 // The turn last read. Before any mark: the turn the window last saw it done at (its "chat.seen").
@@ -39,7 +50,7 @@ export function readTurn(k, seen = {}) {
 
 // Unread, as Slack has it: only an Assistant counts; task chats never make a row bold.
 export function isUnread(k, seen = {}, asked = 0) {
-  if (!k || k.labels?.["herdr.role"] !== "coordinator") return false;
+  if (!k || k.labels?.["shepherdr.role"] !== "coordinator") return false;
   return (k.turn ?? 0) > Math.max(readTurn(k, seen), asked);
 }
 
@@ -83,6 +94,33 @@ export function sharedNames(rows) {
   return new Set(rows.filter((r) => (count.get(key(r)) ?? 0) > 1).map((r) => r.id));
 }
 export const isHomeFolder = (path, home = null) => { const p = String(path ?? "").replace(/\/+$/, ""); return (!!home && p === home) || (HOME_AT.test(p) && !p.replace(HOME_AT, "")); };
+// A folder as one path, to compare two (SHEP-296): ~ is home, no trailing slash ("/" stays "/").
+/** @param {unknown} path @param {string | null} [home] */
+export const folderKey = (path, home = null) => {
+  let p = String(path ?? "").trim();
+  if (home && (p === "~" || p.startsWith("~/"))) p = home + p.slice(1);
+  return p.length > 1 ? p.replace(/\/+$/, "") || "/" : p;
+};
+/** @param {unknown} a @param {unknown} b @param {string | null} [home] */
+export const sameFolder = (a, b, home = null) => !!folderKey(a, home) && folderKey(a, home) === folderKey(b, home);
+// Everything: the root space, the serving machine's (machine null) one in its home folder. A store that holds two
+// there (SHEP-296: Everything removed, re-made, then a Home made by hand) always gets the same one, whatever the
+// list's order: the one with id "home" (as the service makes it), else the smallest id. spaces: [{ id, folder, machine }].
+export function everythingOf(spaces, home) {
+  const there = (Array.isArray(spaces) ? spaces : []).filter((s) => s && !s.machine && sameFolder(s.folder, home, home));
+  return there.find((s) => s.id === "home") ?? [...there].sort((a, b) => (String(a.id) < String(b.id) ? -1 : 1))[0] ?? null;
+}
+// The main machine's own home space (~): a space of its own in Everything's folder, beside it, never it (3.2.8). The
+// service makes it once there are other machines (id "tilde"); a store that holds more there gets the same one: id
+// "tilde", else the smallest id that isn't Everything's. null: none (one machine, or removed).
+export const TILDE = "tilde";
+export function tildeOf(spaces, home) {
+  const every = everythingOf(spaces, home);
+  const there = (Array.isArray(spaces) ? spaces : []).filter((s) => s && s !== every && !s.machine && sameFolder(s.folder, home, home));
+  return there.find((s) => s.id === TILDE) ?? [...there].sort((a, b) => (String(a.id) < String(b.id) ? -1 : 1))[0] ?? null;
+}
+// What the service answers when Everything would be removed or archived (voice says its own).
+export const EVERYTHING_STAYS = "Everything is the root chat, so it can't be removed or archived.";
 export function spaceName(s, { at = s?.folder, repo = null, home = null, named = true } = {}) {
   if ((named && s?.name && s.name !== "~") || !at) return s?.name && s.name !== "~" ? s.name : "Home";
   return isHomeFolder(at, home) ? "Home" : repo ?? String(at).replace(/\/+$/, "").split("/").pop();

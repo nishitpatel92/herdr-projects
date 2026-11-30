@@ -7,25 +7,40 @@ export const NAMES = { claude: "Claude Code", codex: "Codex" };
 // Claude Code's current models, as its /model menu offers them. `id` is what --model gets;
 // `match` the names a running agent may report for it.
 const CLAUDE_MODELS = [
-  { id: "opus", name: "Opus 5.5", match: ["opus", "claude-opus-5-5"] },
-  { id: "opus[1m]", name: "Opus 5.5 · 1M", match: ["opus[1m]", "claude-opus-5-5[1m]"] },
-  { id: "claude-fable-5-2", name: "Fable 5.2", match: ["fable", "claude-fable-5-2"] },
+  { id: "opus", fast: true, name: "Opus 5.5", match: ["opus", "claude-opus-5-5"] },
+  { id: "opus[1m]", fast: true, name: "Opus 5.5 · 1M", match: ["opus[1m]", "claude-opus-5-5[1m]"] },
+  { id: "claude-fable-5-2", fast: true, name: "Fable 5.2", match: ["fable", "claude-fable-5-2"] },
   { id: "sonnet", name: "Sonnet 5.5", match: ["sonnet", "claude-sonnet-5-5"] },
   { id: "haiku", name: "Haiku 5.5", match: ["haiku", "claude-haiku-5-5"] },
 ];
 const CLAUDE_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
+// Codex's models as OpenAI publishes them (https://learn.chatgpt.com/docs/models and /docs/agent-configuration/speed,
+// read 2026-11-27). Shepherdr no longer asks Codex's App Server for its list: OpenAI says App Server sign-in was never
+// meant for commercial or hosted services. Codex itself decides what the account can use (its own /model).
+const CODEX_EFFORTS = ["low", "medium", "high", "xhigh"];
+const CODEX_MODELS = [
+  { id: "gpt-6.2-sol", label: "GPT-6.2 Sol", efforts: [...CODEX_EFFORTS, "max", "ultra"], fast: true, ultrafast: true },
+  { id: "gpt-6.2-astra", label: "GPT-6.2 Astra", efforts: [...CODEX_EFFORTS, "max", "ultra"], fast: true, ultrafast: true },
+  { id: "gpt-6.1-sol", label: "GPT-6.1 Sol", efforts: CODEX_EFFORTS, fast: true, ultrafast: true },
+  { id: "gpt-6.1-terra", label: "GPT-6.1 Terra", efforts: CODEX_EFFORTS, fast: true },
+  { id: "gpt-6-astra", label: "GPT-6 Astra", efforts: CODEX_EFFORTS, fast: true, ultrafast: true },
+  { id: "gpt-6-sol", label: "GPT-6 Sol", efforts: CODEX_EFFORTS, fast: true },
+  { id: "gpt-6-luna", label: "GPT-6 Luna", efforts: [...CODEX_EFFORTS, "max"], fast: true },
+];
 // Permission modes as each CLI has them (Claude: --permission-mode, or
-// --dangerously-skip-permissions for full access; Codex: its sandbox and approvals).
+// --dangerously-skip-permissions for full access; Codex: its sandbox and approvals, and Approve for me: its own
+// automatic review answers what it would ask, #1464).
 const PERMS = {
   claude: [{ id: "manual", label: "Ask" }, { id: "auto", label: "Auto" }, { id: "acceptEdits", label: "Accept edits" },
     { id: "plan", label: "Plan" }, { id: "bypassPermissions", label: "Full access" }],
-  codex: [{ id: "read-only", label: "Read only" }, { id: "auto", label: "Auto" }, { id: "full", label: "Full access" }],
+  codex: [{ id: "read-only", label: "Read only" }, { id: "auto", label: "Auto" },
+    { id: "approve", label: "Approve for me" }, { id: "full", label: "Full access" }],
 };
 // A permission mode carried to the other agent when the agent is switched: its nearest mode there (auto stays auto,
 // full access stays full access, Claude's accept edits is Codex's auto, plan and read only swap), else that agent's
 // default (Claude's ask has no Codex match). Never silently drops auto to ask on a round trip (#758).
 const PERM_ACROSS = {
-  claude: { "read-only": "plan", auto: "auto", full: "bypassPermissions" },
+  claude: { "read-only": "plan", auto: "auto", approve: "auto", full: "bypassPermissions" },
   codex: { plan: "read-only", auto: "auto", acceptEdits: "auto", bypassPermissions: "full" },
 };
 export function permAcross(perm, agent, permDefault) {
@@ -63,19 +78,19 @@ function overrides(argv) {
   return out;
 }
 
-// The agent's own settings on its machine: Claude's settings.json, Codex's config.toml and
-// model list. Read once per agent process.
+// The agent's own settings on its machine: Claude's settings.json and Codex's config.toml. Read once per agent
+// process.
 export const DEFAULTS = `
 if [ "$1" = claude ]; then
   f="$HOME/.claude/settings.json"
   command -v jq >/dev/null && [ -f "$f" ] && jq -r '"model\\t\\(.model // "")", "effort\\t\\(.effortLevel // "")", "fast\\t\\(if .fastMode == true then "on" else "" end)", "per\\t\\(.modelSettings // {} | with_entries(.value |= (.effortLevel // null)) | tojson)", "mode\\t\\(.permissions.defaultMode // "")"' "$f" 2>/dev/null
 else
-  f="$HOME/.codex/config.toml"
+  d="$CODEX_HOME"
+  [ -n "$d" ] || d="$HOME/.codex"
+  f="$d/config.toml"
   for k in model model_reasoning_effort service_tier sandbox_mode approval_policy; do
     printf '%s\\t%s\\n' "$k" "$(sed -n "s/^$k[[:space:]]*=[[:space:]]*\\"\\{0,1\\}\\([^\\"]*\\)\\"\\{0,1\\}.*/\\1/p" "$f" 2>/dev/null | head -1)"
   done
-  c="$HOME/.codex/models_cache.json"
-  [ -f "$c" ] && { printf 'models\\t'; tr -d '\\n' < "$c"; echo; }
 fi
 true`;
 
@@ -90,20 +105,10 @@ export function parseDefaults(kind, stdout) {
     const t = line.indexOf("\t");
     if (t > 0) out[line.slice(0, t)] = line.slice(t + 1);
   }
-  let models = null;
-  if (out.models) {
-    try {
-      models = (JSON.parse(out.models).models ?? []).filter((m) => m.visibility !== "hide").map((m) => ({
-        id: m.slug, label: m.display_name || m.slug,
-        efforts: (m.supported_reasoning_levels ?? []).map((l) => l.effort).filter(Boolean),
-        fast: (m.service_tiers ?? []).length > 0,
-        defaultEffort: m.default_reasoning_level ?? null,
-      }));
-    } catch {}
-  }
+  const models = kind === "codex" ? CODEX_MODELS.map((m) => ({ ...m, ultrafast: Boolean(m.ultrafast), defaultEffort: null })) : null;
   return kind === "claude"
     ? { model: out.model || null, effort: out.effort || null, fast: Boolean(out.fast), per: parsePer(out.per), mode: out.mode || null }
-    : { model: out.model || null, effort: out.model_reasoning_effort || null, fast: ["fast", "priority"].includes(out.service_tier),
+    : { model: out.model || null, effort: out.model_reasoning_effort || null, fast: speedOf(out.service_tier),
       sandbox: out.sandbox_mode || null, approval: out.approval_policy || null, models };
 }
 
@@ -118,11 +123,11 @@ export function current(kind, argv, meta, dflt) {
     let fast = dflt.fast;
     const s = flag(argv, "--settings");
     if (s && /"fastMode"\s*:\s*(true|false)/.test(s)) fast = /"fastMode"\s*:\s*true/.test(s);
-    if (meta.speed) fast = meta.speed === "fast";
+    if (meta.speed) fast = speedOf(meta.speed) === true;
     const big = /\[1m\]/.test(alias ?? "") || (meta.used ?? 0) > 200000;
     // Claude keeps an effort per model (modelSettings), known once the log names the model.
     const per = meta.model ? dflt.per?.[meta.model] ?? dflt.per?.[meta.model.replace(/-\d+$/, "")] : null;
-    const perm = argv.includes("--dangerously-skip-permissions") ? "bypassPermissions" : flag(argv, "--permission-mode") ?? dflt.mode ?? "manual";
+    const perm = meta.perm ?? (argv.includes("--dangerously-skip-permissions") ? "bypassPermissions" : flag(argv, "--permission-mode") ?? dflt.mode ?? "manual");
     return { agent: "claude", model: meta.model ?? alias, alias, effort: meta.effort ?? flag(argv, "--effort") ?? per ?? dflt.effort,
       fast: Boolean(fast), perm: perm === "default" ? "manual" : perm, used: meta.used ?? null, window: meta.window ?? (big ? 1000000 : 200000) };
   }
@@ -131,14 +136,50 @@ export function current(kind, argv, meta, dflt) {
   const model = meta.model ?? flag(argv, "-m", "--model") ?? o.model ?? dflt.model;
   const sandbox = flag(argv, "-s", "--sandbox") ?? o.sandbox_mode ?? dflt.sandbox;
   const perm = argv.includes("--dangerously-bypass-approvals-and-sandbox") || sandbox === "danger-full-access" ? "full"
-    : sandbox === "read-only" ? "read-only" : "auto";
-  return { agent: "codex", model, label: dflt.models?.find((m) => m.id === model)?.label ?? null, perm,
+    : argv.includes("--approve-for-me") || argv.includes("--not-so-yolo") ? "approve" : sandbox === "read-only" ? "read-only" : "auto";
+  return { agent: "codex", model, label: dflt.models?.find((m) => m.id === model)?.label ?? null, perm: meta.perm ?? perm,
     effort: meta.effort ?? o.model_reasoning_effort ?? dflt.effort,
-    fast: meta.speed ? meta.speed === "fast" : tier ? ["fast", "priority"].includes(tier) : Boolean(dflt.fast), used: meta.used ?? null, window: meta.window ?? null };
+    fast: meta.speed ? speedOf(meta.speed) : tier ? speedOf(tier) : dflt.fast === "ultrafast" ? "ultrafast" : Boolean(dflt.fast), used: meta.used ?? null, window: meta.window ?? null };
 }
 
-// An effort level as the person reads it: "xhigh" -> "Extra high". The CLIs still get the raw value.
-const LEVELS = { minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Extra high", max: "Max", ultra: "Ultra", none: "None" };
+// A chat's speed is its `fast`: false (standard), true (Fast) or "ultrafast" (Codex's Ultrafast tier, SHEP-258).
+// From a word a CLI logs or a config says: Codex's service_tier (priority is what its config calls fast), Claude
+// Code's usage.speed.
+export function speedOf(word) {
+  const w = String(word ?? "").trim().toLowerCase();
+  return w === "ultrafast" ? "ultrafast" : w === "fast" || w === "priority";
+}
+// The service_tier Codex is started on: always said, so Fast off wins over one in config.toml (default: standard).
+export const codexTier = (fast) => (fast === "ultrafast" ? "ultrafast" : fast ? "fast" : "default");
+// The speed as a word the web app and the restart sheet pass: normal, fast or ultrafast.
+export const speedWordOf = (fast) => (fast === "ultrafast" ? "ultrafast" : fast ? "fast" : "normal");
+// The speed as the person reads it, null for standard.
+export const speedName = (fast) => (fast === "ultrafast" ? "Ultrafast" : fast ? "Fast" : null);
+// The speed a model can run on: an Ultrafast it lacks falls back to Fast, a Fast it lacks to standard.
+export const speedFor = (m, fast) => (fast === "ultrafast" ? (m?.ultrafast ? "ultrafast" : m?.fast ? true : false) : Boolean(fast && m?.fast));
+
+// What a space's Assistant starts on, chosen before its first message (SHEP-263): shared "coordinator.choice" =
+// { [space id]: { agent, model, effort, fast, perm, at } }. The window's chat keeps it there when its model button's
+// pick changes (mods/chat freshPick), the web's model menu too (service/actions.ts), and each follows the other.
+// Whoever starts the Assistant (the window's chat, or the service for a first message from the web) starts it on
+// that and forgets it. None kept: what Shepherdr settings say for the space's Assistant.
+export const CHOICE_KEY = "coordinator.choice";
+// A space's choice as { agent, model, effort, fast, perm }, or null when none (or none that names an agent) is kept.
+export function choiceOf(all, space) {
+  const c = space && all && typeof all === "object" ? all[space] : null;
+  if (!c || (c.agent !== "claude" && c.agent !== "codex")) return null;
+  return { agent: c.agent, model: c.model ?? null, effort: c.effort ?? null, fast: c.fast === "ultrafast" ? "ultrafast" : Boolean(c.fast), perm: c.perm ?? null };
+}
+export const sameChoice = (a, b) => JSON.stringify(choiceOf({ x: a }, "x")) === JSON.stringify(choiceOf({ x: b }, "x"));
+// The choices with a space's kept (sel null: forgotten); only the newest 40 stay.
+export function withChoice(all, space, sel, now = Date.now()) {
+  const c = sel ? choiceOf({ x: sel }, "x") : null;
+  const rest = Object.entries(all && typeof all === "object" ? all : {}).filter(([k]) => k !== space);
+  return Object.fromEntries((c ? [[space, { ...c, at: now }], ...rest] : rest).sort((a, b) => (b[1]?.at ?? 0) - (a[1]?.at ?? 0)).slice(0, 40));
+}
+
+// An effort level as the person reads it. The CLIs still get the raw value.
+const LEVELS = { minimal: "Minimal", low: "Low", medium: "Medium", high: "High", xhigh: "Xhigh", max: "Max", ultra: "Ultra", none: "None" };
 export function levelName(e) {
   return e ? LEVELS[e] ?? e[0].toUpperCase() + e.slice(1) : null;
 }
@@ -146,7 +187,7 @@ export function levelName(e) {
 // "Claude Code · Opus 5.5 · High · Fast"
 export function line(c) {
   if (!c) return "";
-  return [NAMES[c.agent], c.label ?? modelName(c.model), levelName(c.effort), c.fast ? "Fast" : null].filter(Boolean).join(" · ");
+  return [NAMES[c.agent], c.label ?? modelName(c.model), levelName(c.effort), speedName(c.fast)].filter(Boolean).join(" · ");
 }
 
 // How full the context window is: "38% context", or null.
@@ -156,19 +197,26 @@ export function contextWords(c) {
 }
 
 // What the model picker (mods/chat-models, the web's restart.tsx) shows for one agent, as plain data:
-// { name, models: [{ id, name, efforts, defaultEffort, fast }], perms }: every model the CLI
-// offers (Codex: its own models_cache.json; Claude Code: its /model menu), the picker searches them.
+// { name, models: [{ id, name, efforts, defaultEffort, fast, ultrafast }], perms }: every model Anthropic
+// and OpenAI publish (CLAUDE_MODELS, CODEX_MODELS), the picker searches them.
 // `dflt` is that agent's settings (defaults()); `current` its running model, kept in the list.
 export function menuFor(agent, dflt, current = null) {
   if (agent === "claude") {
-    const models = CLAUDE_MODELS.map((m) => ({ id: m.id, name: m.name, efforts: CLAUDE_EFFORTS,
-      defaultEffort: dflt?.per?.[m.match[1].replace(/\[1m\]$/, "")] ?? dflt?.effort ?? null, fast: m.id.startsWith("opus") }));
+    // https://code.claude.com/docs/en/model-config and /en/fast-mode. Claude enforces account availability.
+    const models = CLAUDE_MODELS.map((m) => ({
+      id: m.id, name: m.name, aliases: m.match, efforts: CLAUDE_EFFORTS,
+      defaultEffort: dflt?.per?.[m.match[1].replace(/\[1m\]$/, "")] ?? dflt?.effort ?? null,
+      fast: m.fast ?? false,
+    }));
     // a model typed by id (an older one it still takes) stays in the list while it runs
-    if (current && !models.some((m) => m.id === current)) models.unshift({ id: current, name: modelName(current), efforts: CLAUDE_EFFORTS, defaultEffort: dflt?.effort ?? null, fast: false });
+    if (current && !models.some((m) => m.id === current)) {
+      const m = models.find((m) => m.aliases.includes(current));
+      models.unshift({ id: current, name: m?.name ?? modelName(current), aliases: [current], efforts: m?.efforts ?? CLAUDE_EFFORTS, defaultEffort: m?.defaultEffort ?? dflt?.effort ?? null, fast: m?.fast ?? false });
+    }
     return { name: NAMES.claude, perms: PERMS.claude, models };
   }
   const all = (dflt?.models ?? []).map((m) => ({ id: m.id, name: m.label, efforts: m.efforts?.length ? m.efforts : ["low", "medium", "high", "xhigh"],
-    defaultEffort: m.defaultEffort ?? dflt?.effort ?? null, fast: m.fast }));
+    defaultEffort: m.defaultEffort ?? dflt?.effort ?? null, fast: m.fast, ...(m.ultrafast ? { ultrafast: true } : {}) }));
   if (current && !all.some((m) => m.id === current)) all.unshift({ id: current, name: current, efforts: ["low", "medium", "high", "xhigh"], defaultEffort: dflt?.effort ?? null, fast: false });
   return { name: NAMES.codex, perms: PERMS.codex, models: all };
 }
@@ -299,7 +347,7 @@ function kept(kind, argv) {
       if (a.startsWith("-")) out.push(a);
     } else {
       if (i === 0 && (a === "resume" || a === "fork")) { if (rest[1] && !rest[1].startsWith("-")) i++; continue; }
-      if (a === "--no-daemon" || a === "--dangerously-bypass-approvals-and-sandbox" || a === "--full-auto") continue;
+      if (a === "--no-daemon" || a === "--dangerously-bypass-approvals-and-sandbox" || a === "--full-auto" || a === "--approve-for-me" || a === "--not-so-yolo") continue;
       if (["-m", "--model", "-s", "--sandbox", "-a", "--ask-for-approval"].includes(a)) { i++; continue; }
       if ((a === "-c" || a === "--config") && /^(model|model_reasoning_effort|service_tier)=/.test(rest[i + 1] ?? "")) { i++; continue; }
       if (CODEX_VALUE.has(a)) { out.push(a, rest[++i]); continue; }
@@ -307,6 +355,23 @@ function kept(kind, argv) {
     }
   }
   return out.filter((x) => x !== undefined);
+}
+
+// The extra flags a task's agent was started with (#1222: shepherdr-task's flags.py keeps them one word each,
+// --advisor=opus, or a bare --verbose), for the line under the box: none of what Shepherdr sets itself, a flag's
+// separate value or a first message.
+const OWN_BARE = new Set(["--dangerously-skip-permissions", "--continue", "--fork-session", "--no-daemon", "--dangerously-bypass-approvals-and-sandbox", "--approve-for-me", "--not-so-yolo", "--last"]);
+export function extraFlags(kind, argv) {
+  argv = argv ?? [];
+  const at = agentAt(argv);
+  if (at < 0) return [];
+  const value = kind === "claude" ? new Set([...CLAUDE_VALUE, ...CLAUDE_DROP]) : CODEX_VALUE;
+  return argv.slice(at + 1).map(String).filter((a, i, rest) => {
+    if (!a.startsWith("--") || a === "--" || (i > 0 && value.has(rest[i - 1]))) return false;
+    const name = a.split("=")[0];
+    if (a.includes("=")) return !CLAUDE_DROP.has(name) && !(name === "--config" && /^(model|model_reasoning_effort|service_tier|projects|hooks)[=.]/.test(a.slice(9)));
+    return !value.has(a) && !OWN_BARE.has(a);
+  });
 }
 
 // The same agent, model and flags as `argv`, without what resumed a conversation (and without a
@@ -347,6 +412,9 @@ function stripSession(kind, argv) {
 // `session`: the old conversation's id when it can be resumed (same agent only).
 export function argvFor(pick, old) {
   const same = pick.agent === old.agent;
+  // #1219: a mode in the other CLI's words (a switch carries the old agent's) is said in this one's: Claude's full access
+  // is Codex's full access, never its sandbox
+  if (pick.perm) pick = { ...pick, perm: PERM_ACROSS[pick.agent]?.[pick.perm] ?? pick.perm };
   const flags = same ? kept(pick.agent, old.argv ?? []) : [];
   if (pick.agent === "claude") {
     const a = ["claude", ...flags];
@@ -358,13 +426,14 @@ export function argvFor(pick, old) {
     if (same && old.session) return { argv: [...a, "--resume", old.session], resume: true, base: a };
     return { argv: a, resume: false, base: a };
   }
-  // Codex runs its commands outside hc without --no-daemon (as herdr-task and restart.sh add).
+  // Codex runs its commands outside hc without --no-daemon (as shepherdr-task and restart.sh add).
   const a = [...flags, "--no-daemon"];
   if (pick.model) a.push("-m", pick.model);
   if (pick.effort) a.push("-c", `model_reasoning_effort="${pick.effort}"`);
   // always said, so Fast off wins over a service_tier in config.toml (default: the standard tier)
-  a.push("-c", `service_tier="${pick.fast ? "fast" : "default"}"`);
+  a.push("-c", `service_tier="${codexTier(pick.fast)}"`);
   if (pick.perm === "full") a.push("--dangerously-bypass-approvals-and-sandbox");
+  else if (pick.perm === "approve") a.push("--approve-for-me");  // workspace-write, on-request, its own review answers
   else if (pick.perm === "read-only") a.push("-s", "read-only", "-a", "on-request");
   else if (pick.perm) a.push("-s", "workspace-write", "-a", "on-request");
   if (same && old.session) return { argv: ["codex", "resume", ...a, old.session], resume: true, base: ["codex", ...a] };
@@ -403,13 +472,15 @@ export function forkArgv(kind, argv, session) {
 // edit one worktree. The task's live agent (a terminal record from `all`, reviewers and helpers aside) when `t` is a
 // task's terminal, else null: the fork then asks first (FORK_LIVE).
 const AGENT_APPS = new Set(["claude-code", "claude", "codex"]);
+// a foreground program's own name, Nix's ".claude-wrapped" as "claude" (#1410; core/send.js progName)
+const progName = (name) => String(name ?? "").split("/").pop().replace(/^\.(.+)-wrapped$/, "$1");
 export function liveTaskAgent(t, all) {
-  const task = t?.labels?.["herdr.task"];
+  const task = t?.labels?.["shepherdr.task"];
   if (!task) return null;
-  return [...(all ?? [])].find((k) => k?.state === "live" && k.labels?.["herdr.task"] === task
-    && !["reviewer", "helper"].includes(k.labels?.["herdr.role"])
+  return [...(all ?? [])].find((k) => k?.state === "live" && k.labels?.["shepherdr.task"] === task
+    && !["reviewer", "helper"].includes(k.labels?.["shepherdr.role"])
     // an agent runs there (a record that doesn't say what runs counts: better to ask once too often)
-    && (AGENT_APPS.has(k.status?.app) || AGENT_APPS.has(k.foreground?.name) || (!k.status?.app && !k.foreground))) ?? null;
+    && (AGENT_APPS.has(k.status?.app) || AGENT_APPS.has(progName(k.foreground?.name)) || (!k.status?.app && !k.foreground))) ?? null;
 }
 // The ask, in the window's confirm and the web's alike: keep the live agent (Cancel) or fork anyway.
 export const FORK_LIVE = {
@@ -418,3 +489,31 @@ export const FORK_LIVE = {
   verb: "Fork anyway",
   cancel: "Keep the live one",
 };
+
+// The arguments an agent's terminal runs with (SHEP-298): its CLI's own while it runs, else the ones its resume label
+// kept (shepherdr.resume argv: an Assistant started from a template runs under `sh -c "… exec claude --model …"`, so the
+// terminal's own argv names no model once it ended), else the terminal's.
+export function argvOf(t) {
+  if (Array.isArray(t?.foreground?.argv) && t.foreground.argv.length) return t.foreground.argv;
+  try {
+    const r = JSON.parse(t?.labels?.["shepherdr.resume"] || "{}");
+    if (Array.isArray(r?.argv) && r.argv.length) return r.argv;
+  } catch {}
+  return Array.isArray(t?.argv) ? t.argv : [];
+}
+
+// What an agent's terminal really runs on, as its chat's model button says it (SHEP-298): its arguments, its log's
+// newest turn (a /model in place too) and, for what neither says, its CLI's own settings (dflt). A resumed log's model
+// counts only once this process writes. { kind, words, model, modelLabel, effort, speed, perm, flags? }.
+export function liveAgent(kind, t, meta, dflt) {
+  meta = meta ?? {};
+  if (t?.created_ms && meta.at && meta.at < t.created_ms) meta = { used: meta.used, window: meta.window };
+  const argv = argvOf(t);
+  const c = current(kind, argv, meta, dflt ?? {});
+  const row = rowFor(kind, c), label = menuFor(kind, {}).models.find((m) => m.id === row)?.name ?? c.label ?? modelName(c.model);
+  // the window's model button (mods/chat pickParts): model, level, Fast
+  const words = [c.label ?? modelName(c.model), levelName(c.effort), speedName(c.fast)].filter(Boolean).join(" · ") || NAMES[kind] || "Agent";
+  const extra = extraFlags(kind, argv);
+  return { kind, words, ...(extra.length ? { flags: extra } : {}), ...(c.model ? { model: c.model, modelLabel: label } : {}), ...(c.effort ? { effort: c.effort } : {}),
+    speed: speedWordOf(c.fast), ...(c.perm ? { perm: c.perm } : {}) };
+}

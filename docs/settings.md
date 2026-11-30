@@ -1,131 +1,137 @@
-# Settings: Everywhere and a space's own
+# Settings
 
-Every setting has a value for **Everywhere**, the default. A setting that makes sense per space can also be set for
-one **space**: the space's own wins there, and a setting the space doesn't set is inherited from Everywhere. Reset
-drops the space's own, and it inherits again. A few settings are one for every space, or one per machine.
+Settings is one window. Open it from the foot of the list. On a phone it is a list of sections that each push in.
 
-## Where you set them
+## The sections
 
-- **Settings, the level switch.** At the top of each page a space can set its own of (Agents, Tasks, Autopilot,
-  Notify, Secrets): *Applies to: Everywhere ⌄*. The picker lists Everywhere, then every space by machine (a Find box
-  once there are many). Pages that are one for every space (Machines, Window, Web) say so instead.
-- **A space's menu › Space settings…** opens Settings on that space, in the window and on the web.
-- **Under each row, in a space:** *Inherited from Everywhere*, or *Set for this space · Reset*. On Everywhere, a row
-  that some spaces set their own of says *2 spaces set their own*, which lists them (each opens that space's).
-- **The header's Autopilot switch** turns Autopilot on or off in its space; *Write a heartbeat* opens that space's
-  Autopilot page.
+| Section | What is in it |
+|---|---|
+| General | Theme, Chat width, Motion, and "Alerts on this device": Needs me, Everything or Off. Kept in that browser |
+| Agents | What Chats, Tasks and Reviews run on. Each row opens the picker with Agent, Model, Effort, Speed and Permissions |
+| Tasks | Review by a second agent, Merge ("When I mark it as done", "When all checks pass", "Right away"), Proof |
+| Secrets | Add or replace a secret. Agents use it by name and never see it |
+| Machines | Each machine's agents, processor, memory and disk. Add a machine. Open desktop, where a machine has one |
+| Usage | How much of each plan your agents have used, with reset times |
+| Plugins | A switch for Terminal, Screens, Voice, Schedules and Reactions ([Plugins](plugins.md)) |
+| Personal analytics | How you use Shepherdr, kept only on your machines: on or off, your numbers, see, export or delete it ([analytics.md](analytics.md)) |
 
-## The audit
+## Permissions
 
-| Page | Setting | Level | Why |
-|---|---|---|---|
-| Agents | Assistant (CLI, model, effort, fast, permissions) | Everywhere, space | A repo may want a stronger model or another CLI |
-| Agents | Workers | Everywhere, space | The same: what a task in this space runs on |
-| Agents | Reviewer | Everywhere, space | The same |
-| Agents | Backup agent | Everywhere, space | A space whose work shouldn't move to the other CLI |
-| Agents | Reactions (every agent reacts with an emoji; on) | Everywhere, space | A space may want a plainer chat |
-| Agents | Instructions (assistant.md, worker.md, reviewer.md) | Everywhere only | Repo rules belong in the repo's AGENTS.md or CLAUDE.md, which every agent there reads |
-| Tasks | Merge, Review, Must fix, Proof | Everywhere, space | How much care a repo needs differs |
-| Tasks | Tasks at once | Everywhere, space | It counts per folder already |
-| Tasks | Archive Done after | Everywhere, space | Some repos keep done work in view longer |
-| Tasks | Worktrees | Everywhere, space | A folder that isn't a repo, or one that can't take worktrees |
-| Tasks | Base branch | Space only | A branch only means something in one repo |
-| Tasks | Branch names (a pattern: `{n}`, `{key}`, `{slug}`; empty: `task/{n}-{slug}`; a task's own `--branch` wins) | Everywhere, space | A team may name branches after its tickets |
-| Tasks | Run automations | Everywhere, space | Pause one repo's automations |
-| Tasks | When a task starts / finishes | Everywhere, space | Setup and cleanup steps are a repo's |
-| Autopilot | Heartbeat, Schedule, Events | Everywhere, space | Each space works toward its own goal, at its own pace |
-| Autopilot | On or off | Space only | The header's switch: Everywhere never turns a space on |
-| Notify | All / Needs me / Off | Everywhere, space | A busy space can be quiet |
-| Secrets | A secret | Everywhere, machine, space | A key for one repo, or one machine's own |
-| Secrets | Kept on | All machines | One vault every machine's agents and voice calls use; follows Serve from unless picked |
-| Machines | When new tasks wait (memory, CPU, disk), low priority, memory cap per worker | All machines, machine | About a machine's hardware, not a space's work |
-| Machines | Home Assistant | Machine only | One per machine |
-| Window | Tabs, sidebar, counts, filters, subagents, Assistant in new spaces | Everywhere only | How the screen looks; the last is about spaces not made yet |
-| Window | Add-ons | Everywhere only | Which mods run: the window's, for every space |
-| Web | Serve from, link | Everywhere only | One web app for every machine |
+Permissions in the picker lists the agent's own modes. Claude Code: Default, Auto, Accept edits, Plan, Bypass. Codex:
+Read only, Auto, Approve for me, Full access.
 
-**No Machine level for the rest.** A space already lives on one machine, so a space's own covers "this machine's
-repos" without a third layer, and one less layer keeps "where does this value come from" one line long. What a machine
-genuinely differs in (its hardware, its home space, a key only it has) is already on Machines and Secrets. Agent and
-task values a machine set before (the old machine scope) still apply there until Reset, and say so on Machines.
+Codex's Approve for me starts it with `--approve-for-me`. It works in the folder as Auto does, but when it needs more
+(the network, a file outside the folder), Codex's own automatic review answers instead of you: a safe step runs, a
+risky one is refused and the agent tells you why and asks. No permission card waits on you first. It is the nearest to
+Claude Code's Auto, and a switch between the two CLIs carries it that way. It needs a Codex that has `--approve-for-me`
+(0.163 has it). For one task: `shepherdr-task add|edit|start <task> --permission approve`.
 
-## Where they're kept, and how they travel
+## Task settings follow the repo
 
-- `~/.config/shepherdr/settings.json`: `everywhere` and `spaces[<space id>]` (another machine's space as `<machine>/<id>`), each
-  with `coordinator`, `worker`, `reviewer`, `backup`, `tasks`, `automations`, `agents` (`{ reactions }`) and
-  `autopilot` (`{ every, events, heartbeat }`). The window pushes each machine its share (Everywhere's and its spaces' by their
-  ids there), and when the web app is served from another machine its service keeps the file in step with that host
-  (`service/sync.ts`). So a space on any machine, and the web on the Mac mini, see the same values. On a machine
-  still on an older Shepherdr the file is `~/.herdr/shepherdr.json`; pushes and syncs find it there.
-- `tasks.worktree_root` (in `everywhere`, a machine's or a space's `tasks`; no row in the window yet): the folder new
-  task worktrees go in, e.g. a bigger disk (`~` allowed). Unset: `~/.local/share/shepherdr/worktrees`. A task keeps
-  the worktree it has.
-- Secrets live in one vault, `~/.local/share/shepherdr/secrets/vault.json` on the machine that keeps them (Secrets › Kept on). Which one:
-  herdr-core document `shepherdr.secrets` = `{ id, at, by }` on every machine, handed on by each service as
-  `shepherdr.host` is (`core/secrets.js`). `herdr-secret` on any other machine passes `set`, `rm` and `names` there
-  over herdr-core (the value on stdin, scopes renamed into that machine's words); that machine's service answers every
-  agent's request even with no window open, and voice calls read the ElevenLabs key from there into memory only.
-  `shepherdr secrets move-to <machine>` moves the vault (a backup on both sides; `move-to here --restore` on the old
-  one rolls back when the other is gone). By default the secrets follow Serve from (Kept on says "Same as Serve from:
-  <machine>"): with no machine picked, each service names where the secrets are now (the machine whose vault has
-  some, else the one serving the web app: `autoKeeper`, a record with `auto: true`) and hands it on, so voice calls
-  and agents work with no setup; then the machine serving the web app moves them to itself with `move-to` (backup,
-  verified copy, rollback), and does so again when Serve from moves. Picking another machine in Kept on stops the
-  following; picking the Serve from machine starts it again. Voice calls with no record yet ask each linked machine
-  for the key. No record and nothing to decide yet: the machine without `~/.local/share/shepherdr/secrets/remote` keeps them.
-- Notify is in the shared document (`notify`), kept in step the same way.
-- herdr-task reads the effective value: `settings_for()` for agents and tasks (the Settings block every brief ends
-  with names who set each line), `autopilot.resolve()` for Autopilot (`herdr-task autopilot show` lists which parts are
-  the space's own). Autopilot's schedule and events from before Settings kept them (`~/.local/share/shepherdr/tasks/.autopilot.json`
-  `everywhere`) and its heartbeat file (`~/.config/herdr-core/autopilot/everywhere.md`) are what Everywhere inherits
-  until it's set.
+The settings that shape a task (Tasks and Reviews run on, Review, Merge, Proof, base branch, branch names, worktrees,
+notes, extra flags) are the repo's (or plain folder's) the task works in, on its machine, whichever space started it.
+A task gets Everywhere's, then its repo's, then its own (`shepherdr-task add --set`). `shepherdr-task show` and
+`shepherdr-task config` say where each value comes from.
 
-## Reactions
+Settings › Tasks has "Applies to" at the top: Everything, or a repo picked from a searchable list (the repos and
+folders that have tasks or a space, by machine). On a repo, each row says "Same as Everything", or "Set here" with
+Reset.
 
-Agents › Reactions, on by default: every agent reacts to some of your messages with one emoji, as a person would:
-Assistants, task workers, automation runs and plain agent tabs, on every machine. It picks the most specific,
-delightful or funny one that fits, not a generic 👍 or 👀 by default (🚀 for a launch, 🔥 for a great result, 🐛 for a
-bug report, 🧹 for a cleanup ask, 🫡 for a direct order, 🤌 for a nice detail, 🍿 for drama). Tasteful: most messages
-get none, never more than one, and never instead of an answer you need. Off, none reacts. The reactions show on your messages in every chat, the
-Assistant's, a task's and an agent tab's, in the window and on the web (`core/chat-log.js`).
+## A space's own settings
 
-- **Kept as** `agents.reactions` at each level. SHEP-42 kept it as the Assistant's, `assistant.reactions`: it still
-  applies where a level has no `agents.reactions` (herdr-task, the window's chain), and the window and the web app
-  move it there when they read the file (`upgradeReactions` in `core/settings.js`), so their next change writes it.
-- **How it's told.** The chat's SessionStart hook (`mods/chat/session-note.sh`) asks `herdr-task _session-note` for
-  every agent's extra words: an Assistant's settings block (below) ends with them, any other agent gets just them
-  (`herdr_task/reactions.py`): the when-and-how paragraph (GUIDE) when on, "never react" when off, by its space (its
-  terminal's space or task-space label, else the space whose folder holds its folder, else Everywhere's). It runs at
-  every start, resume and compaction, for Claude Code and Codex, and labels the terminal `herdr.reactions=on|off`. The
-  role instructions (`assistant.md`, `worker.md`, `reviewer.md`) don't carry it: they are your words to edit, and the
-  hook is the one start path that knows the setting now.
-- **Changed mid-session.** A `<herdr-setting name="reactions" value scope>` line: an Assistant's comes with its other
-  changed settings (below); every other live agent its hook taught gets it alone from herdr-task's news pass
-  (`reactions_pass`), once, ending "carry on with what you were doing; if nothing, reply only `<hc no-reply/>`", so a
-  worker mid-task keeps working. One started before this isn't told until it starts again.
-- **Reviewers** run as their worker's own helper agents (an hc child, shown as a subagent in its chat): their hook
-  teaches them too, but your messages rarely reach them, so they seldom react.
-- **A reaction only.** A reply of a `<hc react … />` line and `<hc no-reply/>` shows just the reaction on your
-  message.
+A space's menu › Settings opens the window for that space: Agents (its own Assistant, "Chats"), Tasks and Secrets.
+Its Tasks page lists the repos its tasks work in, each opening that repo's settings. A space on a repo has
+Repo settings in its menu too.
 
-## What the Assistant is told
+A secret added there is for that space only.
 
-A space's Assistant knows the settings that shape how it makes and runs tasks, resolved for its space (Everywhere's,
-then the space's own), without guessing (`herdr_task/assistant_settings.py`):
+How agents should work is not a setting: they read the repo's or folder's `AGENTS.md` (or `CLAUDE.md`) and their own
+global file, as they do anywhere. The Instructions setting older versions had is gone; the update kept what you wrote
+there in `~/.config/shepherdr/old-instructions.md`, to move into an `AGENTS.md` yourself.
 
-- **At every start, resume, compaction and handoff** the chat's SessionStart hook (`mods/chat/session-note.sh`) asks
-  `herdr-task _session-note` for a "Your settings" block, like the Settings block a worker's brief ends with: Review
-  (rounds, must fix, reviewer), Merge, Proof, Task agent, Base branch, Worktrees, Tasks at once, Task notes (start and
-  finish notes set or not), Autopilot (on or off, schedule, direction) and Reactions, one line each. A line that differs
-  from Herdr's default says who set it (*set for this space*, *your setting everywhere*). The terminal is labelled
-  `herdr.settings` with a short hash of each line.
-- **Changed while it runs** (in the window or on the web, Everywhere or the space): herdr-task's news pass (on a
-  settings change, and every minute for Autopilot's switch) sends each live Assistant whose lines differ one message,
-  a line per changed setting: `<herdr-setting name="review" value="on" scope="everywhere|space">Review is now on, …
-  Tasks you add from now on get it; running ones keep their brief.</herdr-setting>`, the last ending "reply only
-  `<hc no-reply/>`". A save that changes nothing for its space says nothing. One started before this (no label) gets the
-  whole block once it has had a turn. Busy with the person: next pass.
-- **The chat hides them**, as every Herdr tag (`core/chat-log.js`), and the `<hc no-reply/>` after: a settings change
-  already shows where it was made, so a news row would only repeat it.
-- **Other agents get only Reactions** (above): a worker's brief's Settings block is fixed when it starts.
+The picker in a message box changes that one chat or task. What new chats and tasks start with is set in Agents.
 
+## Service tiers
+
+Open **Speed** next to **Effort** in a chat or task, when starting a task, in a schedule's Edit form, or in the
+chat, task and reviewer defaults in Settings. Task and reviewer defaults can also be set per repo. The Android
+install uses the same web picker. To pick a tier while asking a chat to add a task, name it in your request.
+In the CLI, use `--speed standard|fast|ultrafast` on task add, edit or start, `--reviewer-speed` for its review,
+or `--set speed=fast` when adding or editing a schedule.
+
+Standard is always available. Faster tiers can cost more.
+
+- **Codex** reports tiers per model for the CLI and account on that machine. In the catalog checked on
+  November 27, 2026, GPT-6.2 Sol offered Fast and Ultra-fast. GPT-6.2 Astra, GPT-6.1 Terra and Sol,
+  GPT-6 Astra, Sol and Luna, and GPT-5.6 Sol, Terra and Luna offered Fast. OpenAI also lists GPT-6.2 Astra,
+  GPT-6 Astra and GPT-6.1 Sol for Ultra-fast through its API. The picker uses the tiers Codex reports.
+  `priority` is the older name for Fast. `ultrafast` is its own tier. Use the picker in a running chat
+  to switch in place, or use Codex's `/fast` and `/ultrafast` commands.
+  [Fast mode](https://developers.openai.com/api/docs/guides/fast-mode), [Ultrafast mode](https://developers.openai.com/api/docs/guides/ultrafast-mode)
+- **Claude Code** reports Fast for supported models through its SDK model list. Anthropic lists
+  Fable 5.2 and Opus 5.5, plus Opus 5 and Opus 4.8 in preview. Opus 4.8 Fast is due to end
+  November 30, 2026. Sonnet and Haiku use Standard. Fast depends on the account and provider.
+  The picker uses Claude Code's `/fast` in a running chat.
+  [Claude Code fast mode](https://code.claude.com/docs/en/fast-mode)
+- **Other agents** launched through Herdr use their own settings. Shepherdr's model and service-tier
+  picker integrates Claude Code and Codex. OpenCode's provider variants and Pi's extensions can set
+  their own model options. [OpenCode models](https://opencode.ai/docs/models), [Pi documentation](https://pi.dev/)
+
+## Where they are kept
+
+`~/.config/shepherdr/settings.json` on the serving machine: `everywhere`, `repos[<folder>]` for a repo's task settings
+(another machine's as `repos["<machine>:<folder>"]`), and `spaces[<space id>]` for what is a space's own. The update to
+this version moved each space's task settings to its repo, or, for a space whose tasks all work elsewhere (root, on
+`/`), to each repo they work in; what went elsewhere is said once and listed in `settings-moved.md` beside the file.
+`shepherdr-task` reads it each time, and turns Review, Merge and Proof into lines of each task's brief. When the app is
+served from another machine, its service keeps the file in step with that machine (`service/sync.ts`).
+
+Secrets live in one vault, `~/.local/share/shepherdr/secrets/vault.json`, on the machine that keeps them.
+
+## macOS service accounts
+
+On macOS 27, a background service account can keep the web app from letting you in. If the refusal says another
+person has processes on this Mac, you can list trusted service accounts in `everywhere.web.ignore_accounts` in
+`~/.config/shepherdr/settings.json` on the Mac that serves the app. Add this inside the existing `everywhere` object,
+keeping your other settings:
+
+```json
+"web": {
+  "ignore_accounts": ["mfe"]
+}
+```
+
+Use each account's exact short name. The list is empty by default. Remove a name or set the list to `[]` to undo
+the exception. The next request picks up the change. Check the list again if you move the web app to another Mac.
+
+This weakens the web app's check when macOS hides who opened a connection. A listed account could pretend to be
+you and get into Shepherdr from that Mac. List only service accounts you trust with that access.
+
+## Settings from 3.1 with no row
+
+These have no row in the window. They still apply from the settings file. To change one, ask in a chat and its agent
+edits the file, or edit it yourself.
+
+| In the file | What it does |
+|---|---|
+| `backup.agent` | The other agent takes over a task once when its own can't go on; `"off"` turns that off |
+| `agents.reactions` | Agents react to some of your messages with an emoji |
+| `agents.suggestions` | Suggested replies: an agent ends its message with one to three replies you can send with a tap, or one per option (up to five) when it asks a question with options; each at most 30 characters, what a phone's bubble holds (one far longer isn't shown) |
+| `agents.feedback`, `agents.feedback_repo` | Agents offer once to file a problem with Shepherdr, and where |
+| `tasks.review_rounds`, `tasks.must_fix` | How many review rounds, and what a review must get fixed |
+| `tasks.archive_after` | Days before a Done task is archived |
+| `tasks.worktrees` | Off: tasks work in the folder itself |
+| `tasks.worktree_root` | The folder new task worktrees go in |
+| `tasks.base` | A repo's base branch |
+| `tasks.branch` | The pattern for new task branches (`{slug}`, the title; empty: `task/{slug}`, `-2` when taken; `{n}` and `{key}` still work) |
+| `tasks.claude_flags`, `tasks.codex_flags` | Extra flags for a task's agent |
+| `tasks.setup` | A shell command run in each new worktree before its agent starts |
+| `tasks.start_notes`, `tasks.finish_notes` | Steps a task's agent does first and last |
+| `tasks.accept_command` | A shell command run in the repo once a task is Done |
+| `automations.enabled` | Off: schedules don't run |
+| `machine.start_memory`, `machine.start_load`, `machine.start_disk` | A machine's limits before new tasks start there |
+| `machine.low_priority`, `machine.worker_memory` | How task agents run on a machine |
+| `machine.home` | A machine's own Assistant, in its home folder: on for the serving machine, off for others unless set |
+
+Ignored from 3.2 on, wherever a file still has them: `autopilot`, `tasks.max_running` (Tasks at once), the add-ons'
+`off` list and Notify.

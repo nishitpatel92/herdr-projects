@@ -6,66 +6,132 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DATA, where } from "./paths.ts";
 import * as T from "../core/toasts.js";
-import { alertUrl, DEFAULT_TOPICS, notifies, notifyOf, pushTopics, taskWho, type PushTopic } from "../web/shared/alerts.ts";
+import { alertUrl, ACCEPT, ACCEPT_MERGE, RESTART_ALL, choiceButtons, DEFAULT_TOPICS, notifies, notifyOf, pushTopics, REPLY, taskWho, WATCH_BODY, WATCH_TITLE, watchTitle, type PushAction, type PushTopic } from "../web/shared/alerts.ts";
+import { excerpt } from "../web/shared/excerpt.ts";
+import { unread } from "../web/shared/needs-you.ts";
 
-type Out = { title: string; body: string; tag: string; topic: PushTopic; place?: string; waits?: true; url?: string };
+/** a push alert; its buttons (SHEP-243) and what each does: answer a card, accept a task, reply in its chat */
+type Out = {
+  title: string; body: string; tag: string; topic: PushTopic; place?: string; waits?: true; url?: string;
+  actions?: PushAction[]; answer?: { chat: string; question: string }; accept?: { task: string }; reply?: { chat: string; to?: string };
+  /** #1545: Restart all, for the Assistants a restart of their machine left stopped (that alert's id) */
+  restart?: { alert: string };
+};
+type Recipient = Pick<Out, "topic" | "place">;
 
 /**
- * What each push alert says, as the window's toasts (core/toasts.js): an agent that needs you, "HERD-4 · Needs you" or
+ * What each push alert says, as the window's toasts (core/toasts.js): an agent that needs you, "Fix login · Needs you" (a task by its title, SHEP-322) or
  * "tt-repo Assistant · Needs you", why under it (an Assistant only by its space's Notify); a task whose agent finished,
- * ready to accept, "HERD-4 · Finished" under its name, a tap opening its Accept card; a task done; an Assistant's new
- * message (an Autopilot update when its Autopilot woke it: woke, the spaces whose wake was under way a moment ago).
+ * ready to accept, "Fix login · Finished", a tap opening its Accept card; a task done; an Assistant's new
+ * message ("New message").
  * Keyed so each goes once; each with its topic and space, which every device chooses by (Settings › Notifications).
  */
-export function alertsOf(snap: any, woke: Set<string> = new Set()): Map<string, Out> {
+/** a need's alert key: one per card or wait */
+export const needKey = (n: any) => `need:${n.chat}:${n.id}`;
+
+/** what a need's alert says (whether it is sent or not: its space's Notify decides), in words that fit a watch */
+export function needAlert(snap: any, n: any): Out {
+  const who = n.task ? taskWho(snap, n.task) : T.assistantWho(snap.places?.find((p: any) => p.id === n.place)?.name);
+  const go = alertUrl({ place: n.place, ...(n.task ? { task: n.task } : {}), ...(n.question?.id ? { focus: n.question.id } : {}) });
+  // its card's choices as buttons; a question with none a button may send opens the app; no card: a reply
+  const buttons = n.question ? choiceButtons(n.question) : [];
+  const acts = n.question ? (buttons.length ? { actions: buttons, answer: { chat: n.chat, question: n.question.id } } : {})
+    : n.secret || n.hands ? {} : { actions: [REPLY], reply: { chat: n.chat, ...(n.reply ? { to: n.reply } : {}) } };
+  return { title: watchTitle(T.toastTitle(who, n.question?.queued ? "Asked a question" : T.NEEDS_YOU)), body: excerpt(T.needReason(n), WATCH_BODY), tag: n.task ?? n.chat, topic: "needs", place: n.place, waits: true, url: go, ...acts };
+}
+
+export function alertsOf(snap: any, said: (chat: string) => string | undefined = () => undefined): Map<string, Out> {
   const now = new Map<string, Out>();
-  const who = (n: any) => n.task ? taskWho(snap, n.task) : T.assistantWho(snap.places?.find((p: any) => p.id === n.place)?.name);
   for (const n of snap.needs ?? []) {
+    if (n.assistantFirst) continue;
     if (snap.settings && !notifies(snap, { go: { place: n.place }, task: n.task ? true : undefined })) continue;
-    now.set(`need:${n.chat}:${n.id}`, { title: T.toastTitle(who(n), T.NEEDS_YOU), body: T.needReason(n), tag: n.task ?? n.chat, topic: "needs", place: n.place, waits: true });
+    now.set(needKey(n), needAlert(snap, n));
   }
+  // a task ready for the person's Accept (Ready is only that: one Settings merge by itself shows Working meanwhile,
+  // core/tasks.js readyWait), the same Accept as the Tasks panel's
   for (const t of snap.tasks ?? []) if (t.status === "ready" && !t.archived)
-    now.set(`ready:${t.id}`, { title: T.toastTitle(taskWho(snap, t.id), T.FINISHED), body: t.name, tag: t.id, topic: "ready", place: t.place, url: `./#accept=${encodeURIComponent(t.id)}` });
-  for (const t of snap.tasks ?? []) if (t.status === "done" && !t.archived)
-    now.set(`done:${t.id}`, { title: T.toastTitle(taskWho(snap, t.id), "Done"), body: t.name, tag: t.id, topic: "done", place: t.place, url: alertUrl({ place: t.place, task: t.id }) });
+    now.set(`ready:${t.id}`, { title: T.toastTitle(taskWho(snap, t.id), T.FINISHED), body: t.summary || "Tap to look at it.", tag: t.id, topic: "ready", place: t.place, waits: true, url: alertUrl({ place: t.place, task: t.id }),
+      // on its own branch the button merges too, and says so
+      actions: [t.repo === "branch" || (t.repo === undefined && (t.branch || t.pr)) ? ACCEPT_MERGE : ACCEPT], accept: { task: t.id } });
+  // a finished task ("Everything" on a device adds these); a schedule's run that found nothing to do sends none
+  for (const t of snap.tasks ?? []) if (t.status === "done" && !t.archived && t.quiet !== "nothing")
+    now.set(`done:${t.id}`, { title: T.toastTitle(taskWho(snap, t.id), t.merged ? "Done and merged" : "Done"), body: t.summary || "", tag: t.id, topic: "done", place: t.place, url: alertUrl({ place: t.place, task: t.id }) });
   // an Assistant's new message (its chat's last moved on, not yet read), unless its space's Notify is Off
   for (const p of snap.places ?? []) {
-    const last = Number(snap.last?.[p.chat]) || 0;
-    if (!last || last <= (Number(snap.read?.[p.chat]) || 0)) continue;
+    // unread as everywhere else (web/shared/needs-you.ts: Needs you lists it until read)
+    if (!unread(snap, p.chat)) continue;
+    const last = Number(snap.last[p.chat]);
     // its question already says so (Needs you)
     if ((snap.needs ?? []).some((n: any) => n.chat === p.chat)) continue;
     if (snap.settings && notifyOf(snap, p.id) === "Off") continue;
-    const pilot = woke.has(p.id) || (p.pilot?.on && (p.pilot.inflight || p.pilot.pending));
-    now.set(`msg:${p.chat}:${last}`, { title: T.toastTitle(T.assistantWho(p.name), pilot ? "Autopilot update" : "New message"), body: "Tap to read it.", tag: `msg:${p.chat}`, topic: pilot ? "autopilot" : "assistant", place: p.id, url: alertUrl({ place: p.id }) });
+    now.set(`msg:${p.chat}:${last}`, { title: T.toastTitle(T.assistantWho(p.name), "New message"), body: said(p.chat) || "Tap to read it.", tag: `msg:${p.chat}`, topic: "assistant", place: p.id, url: alertUrl({ place: p.id }), actions: [REPLY], reply: { chat: p.chat } });
   }
-  // an agent's own alert (herdr-task alert), as its toast: a task's always, an Assistant's by its space's Notify
-  for (const a of snap.alerts ?? []) if (a.notify) now.set(`alert:${a.id}`, { title: a.title, body: a.body, tag: `alert:${a.id}`, topic: "needs", ...(a.place ? { place: a.place } : {}) });
+  // an agent's own alert (shepherdr-task alert), as its toast: a task's always, an Assistant's by its space's Notify
+  for (const a of snap.alerts ?? []) if (a.notify) now.set(`alert:${a.id}`, { title: a.title, body: a.body, tag: `alert:${a.id}`, topic: "needs", ...(a.place ? { place: a.place, url: alertUrl({ place: a.place, task: a.task }) } : {}),
+    ...(a.restart ? { actions: [RESTART_ALL], restart: { alert: a.id } } : {}) });
+  // short enough for a watch: its title on one line, its body in two
+  for (const a of now.values()) { a.title = watchTitle(a.title); a.body = excerpt(a.body, WATCH_BODY); }
   return now;
 }
 
+export const waitingTags = (alerts: Map<string, Out>) => [...new Set([...alerts.values()].filter((a) => a.waits).map((a) => a.tag))];
+
+/** Tell devices about new alerts and replace one that stopped waiting, even with no new alert. */
+export function pushChanges(before: Map<string, Out>, now: Map<string, Out>, badge: number, open = waitingTags(now)) {
+  const added = [...now].filter(([k]) => !before.has(k)).map(([, a]) => ({ ...a, badge, open }));
+  // A Ready alert and a question share a task's tag, but devices can subscribe to one and mute the other.
+  const waitOf = (a: Out) => `${a.topic}:${a.tag}`;
+  const waiting = new Set([...now.values()].filter((a) => a.waits).map(waitOf));
+  const resolved = [];
+  for (const a of before.values()) {
+    if (!a.waits || a.topic !== "needs" || waiting.has(waitOf(a))) continue;
+    waiting.add(waitOf(a));
+    const replacedBy = added.filter((b) => b.tag === a.tag).map(({ topic, place }) => ({ topic, place }));
+    const { tag, topic, place, url } = a;
+    resolved.push({ title: "No longer waiting", body: a.title.split(" · ")[0], tag, topic, place, url,
+      waits: true, resolved: true, badge, open, replacedBy });
+  }
+  return [...resolved, ...added];
+}
+
 /**
- * The agents' own alerts (`herdr-task alert "<title>" --body "<why>"`: the core label herdr.alert = { id, at, title,
+ * The agents' own alerts (`shepherdr-task alert "<title>" --body "<why>"`: the core label shepherdr.alert = { id, at, title,
  * body, task?, about? } on the agent's terminal), as the window's toasts say them (lib/inbox.js agentAlerts): "<who> ·
  * <title>" (60 characters at most) over its body (300), the chat it is from, and whether it reaches the person (a
  * task's agent or an alert about a task always; an Assistant's by its space's Notify). chatOf: a terminal's chat key.
  */
 export function agentAlerts(terminals: Iterable<any>, snap: any, chatOf: (address: string) => string | null, home: string) {
-  const out: { id: string; at: number; title: string; body: string; chat?: string; place?: string; notify: boolean }[] = [];
+  const out: { id: string; at: number; title: string; what?: string; body: string; chat?: string; task?: string; place?: string; notify: boolean; ended?: true; machine?: string | null; memory?: true; restart?: true }[] = [];
   const all = [...terminals];
   for (const k of all) {
     let a: any = null;
-    try { a = JSON.parse(k?.labels?.["herdr.alert"] ?? "null"); } catch {}
+    try { a = JSON.parse(k?.labels?.["shepherdr.alert"] ?? "null"); } catch {}
     if (!a?.id) continue;
     const chat = chatOf(k.address) ?? undefined;
     const task = chat?.includes("/") ? snap.tasks?.find((t: any) => t.id === chat.slice(0, chat.lastIndexOf("/"))) : null;
     const coord = !task && chat ? snap.places?.find((p: any) => p.chat === chat) : null;
-    const ref = a.task ?? (task ? taskWho(snap, task.id) : null) ?? (k.labels?.["herdr.task"] ? (/^([a-z][a-z0-9]*-\d+)/.exec(k.name ?? "")?.[1] ?? "").toUpperCase() : "");
-    const who = ref || (k.labels?.["herdr.role"] === "coordinator" || coord ? T.assistantWho(coord?.name) : k.program?.name ?? "Agent");
-    const place = task?.place ?? coord?.id;
-    const notify = Boolean(a.about || task || k.labels?.["herdr.task"] || !place || notifies(snap, { go: { place } }));
-    out.push({ id: String(a.id), at: Number(a.at) || 0, title: T.clip(T.toastTitle(who, String(a.title ?? "")), 60), body: T.clip(String(a.body ?? ""), 300), ...(chat ? { chat } : {}), ...(place ? { place } : {}), notify });
+    // its task's key: the one it names (shepherdr-task alert --task), else its helper's name's ("<key>-review")
+    const key = a.task ?? (task ? null : k.labels?.["shepherdr.task"] ? (/^([a-z][a-z0-9]*-\d+)/.exec(k.name ?? "")?.[1] ?? "").toUpperCase() : "");
+    // SHEP-255: the task it is about, so Tasks shows it on that task's row: its chat's task, else its shepherdr.task
+    // label's (a task's own helper, by its name "<ref>-…" on its machine: a task here is "<ref>", elsewhere "<machine>:<ref>"); none: no task's, Chat and notifications only
+    const machineOf = String(k.address ?? "").includes("/") ? String(k.address).slice(0, String(k.address).indexOf("/")) : null;
+    const labelled = key ? snap.tasks?.find((t: any) => t.id === (machineOf ? `${machineOf}:${key}` : key)) : null;
+    const of = labelled ?? task;
+    // SHEP-322: a task's agent by its task's title, never its key
+    // #1545: the Assistants a restart of a machine left stopped (shepherdr-task revive.py cut_alert_pass), from that machine
+    const restart = Array.isArray(a.restart) && a.restart.length > 0;
+    const who = (of ? taskWho(snap, of.id) : "") || (restart ? String(a.task || "This computer") : k.labels?.["shepherdr.role"] === "coordinator" || coord ? T.assistantWho(coord?.name) : k.program?.name ?? "Agent");
+    const place = of?.place ?? coord?.id;
+    const notify = Boolean(a.about || task || k.labels?.["shepherdr.task"] || !place || notifies(snap, { go: { place } }));
+    // SHEP-246: what the glance feed needs to keep only what is still true: its terminal finished, its machine, and a
+    // memory guard's alert (shepherdr-task tick memory_guard: a machine's state, over once memory is back under)
+    const ended = k.state !== undefined && k.state !== "live";
+    const machine = String(k.address ?? "").includes("/") ? String(k.address).slice(0, String(k.address).indexOf("/")) : null;
+    const memory = a.about && /^Memory at \d+%/.test(String(a.title ?? ""));
+    out.push({ id: String(a.id), at: Number(a.at) || 0, title: T.clip(T.toastTitle(who, String(a.title ?? "")), 60), what: T.clip(String(a.title ?? ""), 120), body: T.clip(String(a.body ?? ""), 300), ...(chat ? { chat } : {}), ...(of ? { task: of.id } : {}), ...(place ? { place } : {}), notify,
+      ...(ended ? { ended: true as const } : {}), ...(machine ? { machine } : {}), ...(memory ? { memory: true as const } : {}), ...(restart ? { restart: true as const } : {}) });
   }
-  // Assistants here that their model's provider kept cutting off (herdr-task tick's .retries.json), once per cut, as
+  // Assistants here that their model's provider kept cutting off (shepherdr-task tick's .retries.json), once per cut, as
   // the window's (lib/inbox.js readRetries): "<who> · <why>", "Write to it to carry on, or restart it."
   let rows: Record<string, any> = {};
   try { rows = JSON.parse(readFileSync(join(where(home).tasks, ".retries.json"), "utf8")) ?? {}; } catch {}
@@ -82,7 +148,9 @@ export const PROVIDER_BODY = "Write to it to carry on, or restart it.";
 
 /** a device's subscription: what it is told about (none kept: what it got before it could choose) and the spaces it hears
  *  nothing from */
-type Sub = { endpoint: string; keys: { p256dh: string; auth: string }; device?: string; at: number; topics?: PushTopic[]; muted?: string[] };
+type Sub = { endpoint: string; keys: { p256dh: string; auth: string }; device?: string; at: number; topics?: PushTopic[]; muted?: string[];
+  /** the tailnet device it is on (main.ts deviceFrom): a device whose phone app shows its own alerts gets none (SHEP-246) */
+  node?: string };
 
 /** does a device want this alert: its topic chosen, its space not muted; an alert with no topic (a test) always */
 export function wants(s: Pick<Sub, "topics" | "muted">, a: { topic?: string; place?: string }) {
@@ -127,9 +195,14 @@ export async function encrypt(payload: Uint8Array, p256dh: string, auth: string)
 
 export class Push {
   private subs: Sub[] = [];
+  private sending = new Map<string, Promise<number>>();
   private vapid: { publicKey: string; privateJwk: JsonWebKey } | null = null;
   /** endpoints of devices whose app is on screen now (their pages say so) */
   visible = new Set<string>();
+  /** a tailnet device whose own app shows the alerts now (the glance feed's native stream, SHEP-246): no web push */
+  quiet: (node: string | undefined) => boolean = () => false;
+  /** a tailnet device with the app on screen now, whichever of its pages (live.ts looking, SHEP-338): no web push */
+  looking: (node: string | undefined) => boolean = () => false;
 
   constructor(private subject: () => string, private file = join(DATA, "push.json")) {
     try { this.subs = JSON.parse(readFileSync(this.file, "utf8")); } catch {}
@@ -148,11 +221,20 @@ export class Push {
   }
 
   /** a device turned on (or again, with a new subscription: from: the one it had); it keeps what it chose */
-  subscribe(sub: any, device?: string, from?: string) {
+  subscribe(sub: any, device?: string, from?: string, node?: string | null) {
     if (typeof sub?.endpoint !== "string" || !/^https:\/\//.test(sub.endpoint) || typeof sub?.keys?.p256dh !== "string" || typeof sub?.keys?.auth !== "string") throw new Error("Not a push subscription.");
     const had = this.subs.find((s) => s.endpoint === sub.endpoint) ?? (from ? this.subs.find((s) => s.endpoint === from) : undefined);
     const chose = had ? { topics: pushTopics(had.topics), ...(had.muted?.length ? { muted: had.muted } : {}) } : { topics: [...DEFAULT_TOPICS] };
-    this.subs = [...this.subs.filter((s) => s.endpoint !== sub.endpoint && s !== had), { endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth }, device: String(device ?? "").slice(0, 200), at: Date.now(), ...chose }].slice(-20);
+    this.subs = [...this.subs.filter((s) => s.endpoint !== sub.endpoint && s !== had), { endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth }, device: String(device ?? "").slice(0, 200), at: Date.now(), ...chose,
+      ...(node ? { node } : had?.node ? { node: had.node } : {}) }].slice(-20);
+    this.save();
+  }
+
+  /** the tailnet device a subscription is on, told by its page's socket (one subscribed before SHEP-246 had none) */
+  nodeOf(endpoint: string, node: string | null | undefined) {
+    const s = node ? this.subs.find((x) => x.endpoint === endpoint) : undefined;
+    if (!s || s.node === node) return;
+    s.node = node!;
     this.save();
   }
 
@@ -193,7 +275,7 @@ export class Push {
   private async deliver(s: Sub, payload: Uint8Array) {
     try {
       const body = await encrypt(payload, s.keys.p256dh, s.keys.auth);
-      const r = await fetch(s.endpoint, { method: "POST", body, headers: {
+      const r = await fetch(s.endpoint, { method: "POST", body, signal: AbortSignal.timeout(10_000), headers: {
         "content-encoding": "aes128gcm", "content-type": "application/octet-stream", ttl: "86400", urgency: "high",
         authorization: `vapid t=${await this.jwt(new URL(s.endpoint).origin)}, k=${await this.key()}`,
       } });
@@ -202,13 +284,18 @@ export class Push {
     } catch { return 0; }
   }
 
-  /** Sends an alert to every subscribed device whose app isn't on screen and that wants it (its topic, its space). */
-  async send(alert: Record<string, unknown> & { topic?: string; place?: string }) {
+  /** Sends an alert to every subscribed device whose app isn't on screen, whose phone app doesn't show it natively, and
+   *  that wants it (its topic, its space). */
+  async send({ replacedBy, ...alert }: Record<string, unknown> & { topic?: string; place?: string; replacedBy?: Recipient[] }) {
     const payload = enc(JSON.stringify(alert));
-    for (const s of [...this.subs]) {
-      if (this.visible.has(s.endpoint) || !wants(s, alert)) continue;
-      await this.deliver(s, payload);
-    }
+    await Promise.all(this.subs.map(async (s) => {
+      if (this.visible.has(s.endpoint) || this.looking(s.node) || this.quiet(s.node) || !wants(s, alert) || replacedBy?.some((a) => wants(s, a))) return;
+      // A retraction must reach this device's push service after the alert it replaces.
+      const sent = (this.sending.get(s.endpoint) ?? Promise.resolve()).then(() => this.deliver(s, payload));
+      this.sending.set(s.endpoint, sent);
+      await sent;
+      if (this.sending.get(s.endpoint) === sent) this.sending.delete(s.endpoint);
+    }));
   }
 
   /** a test alert to one device, on screen or not: what to say of it */

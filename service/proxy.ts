@@ -7,7 +7,8 @@
 // - on the proxy listener: only with a paired device's cookie (devices.ts), on the configured name, with the page's
 //   own origin and x-shepherdr: 1 for writes, as gate() asks of the tailnet. It trusts no header the client could
 //   send through the proxy: Tailscale's login and Authorization are dropped before anything reads them.
-// Everything is behind pairing, reads too. Pairing (/shepherdr/pair) and the devices page (/shepherdr/devices) are
+// Everything is behind pairing, reads too, but for an artifact page's own files, which its key in the address lets in
+// (as on the tailnet: a sandboxed page sends no cookie). Pairing (/shepherdr/pair) and the devices page (/shepherdr/devices) are
 // plain pages made here; codes come from the CLI (`shepherdr web pair`, POST /api/proxy/pair on 127.0.0.1 with the
 // token) or from a device already paired.
 import { existsSync, readFileSync } from "node:fs";
@@ -16,6 +17,7 @@ import { join } from "node:path";
 import type { Pass } from "./auth.ts";
 import { DATA } from "./paths.ts";
 import { Devices, cleanName, type Shown } from "./devices.ts";
+import { artifactRoute, PAGE_PATH } from "./artifacts.ts";
 import { devicesPage, pairPage } from "./proxy-pages.ts";
 
 export type ProxyConf = { bind: string; port: number; origin: string; host: string };
@@ -38,7 +40,9 @@ export function everyInterface(ip: string) {
   const zero = (xs: number[]) => xs.every((v) => v === 0);
   return zero(n) || (zero(n.slice(0, 5)) && n[5] === 0xffff && zero(n.slice(6)));
 }
-const SOCKETS = new Set(["/api/ws", "/api/terminal", "/api/browser", "/api/voice"]);
+const SOCKETS = new Set(["/api/ws", "/api/terminal", "/api/screen", "/api/desktop", "/api/voice"]);
+// GETs checked as writes, as main.ts asks gate() of them (the glance feed, SHEP-246, and the chat's)
+const AS_WRITE = new Set(["/api/glance", "/api/chat"]);
 const READS = new Set(["GET", "HEAD"]);
 
 /** proxy.json's settings checked: an IP literal that isn't every interface, a port, an https origin with no path. */
@@ -125,6 +129,10 @@ export class Proxy {
     const path = strip(url.pathname);
     const socket = SOCKETS.has(path) || (h.get("upgrade") ?? "").toLowerCase() === "websocket";
     if (req.method === "OPTIONS") return no(403, "no cross-site requests");
+    // an artifact page's own files (3.2): its sandboxed frame has no origin, so they come as another site's and with no
+    // cookie. Its key (an HMAC of this run's, only ever given to a page the app opened) lets in reads of that page's
+    // files alone, as gate() does on the tailnet; answered here, so no other route sees a request without a device.
+    if (!socket && (req.method === "GET" || req.method === "HEAD") && PAGE_PATH.test(path)) return (await artifactRoute(req, url)) ?? no(404, "no such page");
     // another site, or a sibling name on the same private domain (*.blackbox is one site): only a link to a page
     const site = h.get("sec-fetch-site");
     if ((site === "cross-site" || site === "same-site") && !pageLink(req, socket)) return no(403, site);
@@ -145,7 +153,7 @@ export class Proxy {
 
     if (url.pathname === "/shepherdr/devices") return this.devicesRoute(req, device);
     if (/^\/api\/proxy(\/|$)/.test(path)) return no(403, "only on this machine");
-    const write = socket || !READS.has(req.method);
+    const write = socket || AS_WRITE.has(path) || !READS.has(req.method);
     if (write) {
       if (h.get("origin") !== c.origin) return no(403, "wrong origin");
       if (!socket && h.get("x-shepherdr") !== "1") return no(403, "missing x-shepherdr");

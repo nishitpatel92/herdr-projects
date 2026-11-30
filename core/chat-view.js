@@ -23,8 +23,6 @@ export const WORDS = {
   // typed while it works: in its CLI's queue, taken at its next step (Claude Code's own queue)
   inQueue: "Queued · it reads it at its next step",
   sendNow: "Send now",
-  // Send now on one in its queue that its CLI didn't offer to take at once (its screen had no "ctrl+enter to send now")
-  notNow: "It couldn't take it now",
   ended: "This task's agent has ended.",
   resuming: "Resuming…",
   emptyTitle: "What should the Assistant do?",
@@ -50,7 +48,7 @@ export const WORDS = {
   unsupported: "No chat for this agent",
   unsupportedBody: "Chat reads Claude Code's and Codex's own session logs. This agent works in its terminal only.",
   notFound: "Can't find this conversation",
-  notFoundBody: "Chat reads the agent's own session log, and Herdr can't tell which one this agent writes. Rather than show the wrong one, it shows none.",
+  notFoundBody: "Chat reads the agent's own session log, and Shepherdr can't tell which one this agent writes. Rather than show the wrong one, it shows none.",
   noAgent: "No agent to show",
   noAgentBody: "This chat pane isn't tied to an agent.",
   startingAssistant: "Starting the Assistant…",
@@ -66,7 +64,7 @@ export const FRESH = "Your earlier session is gone, so this is a new one that re
 // words, after the front matter).
 export function lostMessage({ ref = null, template = null } = {}) {
   let msg = `<restart>${FRESH}</restart>`;
-  if (ref) msg += `\n\nYou work on task ${ref}: read its brief with \`herdr-task show ${ref}\` and carry on from what is already done.`;
+  if (ref) msg += `\n\nYou work on task ${ref}: read its brief with \`shepherdr-task show ${ref}\` and carry on from what is already done.`;
   const body = String(template ?? "").split(/^---[ \t]*$/m).slice(2).join("---").trim();
   if (body) msg = `${msg}\n\n${body}`;
   return msg;
@@ -99,6 +97,18 @@ export function reportMsg(t) {
 }
 // The working line's words: the call its log has open now, else its status report (not a question), else null
 // (the line says Working).
+// What still runs after its turn ended, as Claude Code's status said it ("1 shell still running": core/send.js atRest),
+// in the chat's own words: "1 background command running". null when nothing does.
+const BG_NAMES = { shell: "background command", agent: "background helper", monitor: "background watcher", task: "background task" };
+export function backgroundWords(bg) {
+  const parts = [...String(bg ?? "").matchAll(/(\d+) ([a-z][a-z-]*)/gi)].map(([, n, w]) => {
+    const one = w.toLowerCase().replace(/s$/, "");
+    const name = BG_NAMES[one] ?? `background ${one}`;
+    return `${n} ${name}${Number(n) === 1 ? "" : "s"}`;
+  });
+  return parts.length ? `${parts.join(" and ")} running` : null;
+}
+
 export const doingWords = (conv, report) => conv?.doing ?? (report && !/^answer:/i.test(report) ? report : null);
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -125,10 +135,10 @@ export function clock(at, now = new Date()) {
   return d.toDateString() === now.toDateString() ? hm : `${d.getDate()} ${MONTHS[d.getMonth()]} ${hm}`;
 }
 
-// The actions under a message, in order: reply and copy; then the CLI's rewind on your own (not a /command, not one
-// another agent sent), or its fork on the agent's (when the CLI is known).
+// The actions under a message, in order: reply and copy; then its fork on the agent's (when the CLI is known). No
+// rewind: that drove the CLI's /rewind menu with keys (Nothing that risks a ban); type /rewind in its terminal.
 export function bandActs(side, text, { from = null, fork = true } = {}) {
-  if (side === "user") return ["reply", "copy", ...(/^\//.test(String(text ?? "")) || from ? [] : ["rewind"])];
+  if (side === "user") return ["reply", "copy"];
   return ["reply", "copy", ...(fork ? ["fork"] : [])];
 }
 
@@ -167,11 +177,11 @@ export function ownWords(users, pending, matches) {
 }
 
 // Who sent a message with hc (<hc from="t7 herd-12-fix-login">): its role or task as people know it ("Reviewer",
-// "HERD-12", "Assistant on vm-ssa"), never its terminal address. An artifact's form says its title; the person's own
+// "Fix login" (its task's title), "Assistant on vm-ssa"), never its terminal address. An artifact's form says its title; the person's own
 // lines (a kept secret) are "You". A sender outside any terminal (from="<machine>/ppid:123") or one gone goes by the
 // name it signed the message with, else "Another agent".
 //   find(address): that terminal ({ name, labels, template }), else null; machine: the chat's agent's machine (null:
-//   here); taskOf(address): the task ref whose worker that is, else null; here: this machine's own name in
+//   here); taskOf(address): the title of the task whose worker that is, else null; here: this machine's own name in
 //   herdr-core: another machine's agent writes our terminals as "<here>/t75", our list has them as "t75"; machineName(key):
 //   the name people read for a machine ("Mac mini"), else null (its key then).
 export function senderName(from, text = null, { find = () => null, machine = null, taskOf = () => null, here = null, machineName = () => null } = {}) {
@@ -188,38 +198,46 @@ export function senderName(from, text = null, { find = () => null, machine = nul
   // Where it runs (null: here), said when that isn't where the chat's agent is.
   const at = local ? null : full.includes("/") ? full.split("/")[0] : null;
   const away = at !== machine && (at ?? here) ? ` on ${machineName(at ?? here) || (at ?? here)}` : "";
-  if (l["herdr.role"] === "reviewer" || /\breview/i.test(name)) return "Reviewer";
-  if (l["herdr.role"] === "coordinator" || /^(herdr-)?(assistant|coordinator)\b/.test(k?.template ?? "") || /^coord/i.test(name)) return `Assistant${away}`;
-  const task = taskOf(full) ?? (local ? taskOf(local) : null) ?? /^([a-z][a-z0-9]*)-(\d+)(?:-|$)/i.exec(name)?.slice(1, 3).join("-").toUpperCase();
+  if (l["shepherdr.role"] === "reviewer" || /\breview/i.test(name)) return "Reviewer";
+  if (l["shepherdr.role"] === "coordinator" || /^(shepherdr-)?(assistant|coordinator)\b/.test(k?.template ?? "") || /^coord/i.test(name)) return `Assistant${away}`;
+  // SHEP-322: its task's title (taskOf), never its key; one not in the lists by its hc name ("shep-4-…") is "Task"
+  const task = taskOf(full) ?? (local ? taskOf(local) : null) ?? (/^([a-z][a-z0-9]*)-(\d+)(?:-|$)/i.test(name) ? "Task" : null);
   if (task) return `${task}${away}`;
   if (!name && signed && / on /.test(signed)) return signed;
   return `${name || signed || "Another agent"}${away}`;
 }
 
+// A space's Assistant by its space, as its chat's header names it: "#Home", "Everything" (the Assistant of every space).
+export const spaceWord = (space) => (/^everything$/i.test(String(space ?? "").trim()) ? "Everything" : `#${String(space ?? "").trim().replace(/^#/, "")}`);
+
 // Agent to agent, as a group chat (SHEP-27). Who sent a user item another agent sent: another Assistant's
-// (<herdr-assistant>, x.assistant: { machine, space }) by its machine and space ("Assistant on Mac mini · Home"; its
-// machine unsaid when it is this one), else senderName's ("SHEP-4", "Reviewer", "Assistant on m3").
+// (<shepherdr-assistant>, x.assistant: { machine, space }) by its space and machine ("#Home on Mac mini"; its machine
+// unsaid when it is this one), else senderName's ("Fix login", "Reviewer", "Assistant on m3").
 //   sender(from, text): senderName with the chat's lookups; machineName(key): the name people read for a machine
 //   key (null: unknown); here: this machine's key in herdr-core.
 export function fromName(x, sender = (f) => f, { machineName = (m) => m, here = null } = {}) {
   const a = x?.assistant;
   if (!a) return sender(x?.from, x?.text);
   const m = a.machine && a.machine !== here ? machineName(a.machine) || a.machine : null;
-  return `Assistant${m ? ` on ${m}` : ""}${a.space ? ` · ${a.space}` : ""}`;
+  return `${a.space ? spaceWord(a.space) : "Assistant"}${m ? ` on ${m}` : ""}`;
 }
 
-// Whom a message the chat's agent sent went to (a "sent" item: { to, how }): a terminal by senderName ("SHEP-4",
-// "Assistant on m3"); tell-assistant's target is an Assistant, by its address or its space's name ("Assistant ·
-// Home").
-export function sentTo(x, sender = (f) => f) {
+// Whom a message the chat's agent sent went to (a "sent" item: { to, how }): a terminal by senderName ("Fix login",
+// "Assistant on m3"); tell-assistant's target is an Assistant, by its address or its space ("#Home", "#Home on m3" for
+// "m3/Home"); a reply or a fix goes to a task (task(id): its title, else its id as given).
+export function sentTo(x, sender = (f) => f, task = (id) => null) {
   const to = String(x?.to ?? "");
   const address = /^([\w.>-]+\/)?t\d[0-9a-z]*$/.test(to);
+  if (x?.how === "reply" || x?.how === "fix") return task(to) || to;
   if (x?.how !== "assistant") return address ? sender(to.split(">").pop()) : to;
-  if (!address) return `Assistant · ${to}`;
+  if (!address) {
+    const at = to.lastIndexOf("/");
+    return at > 0 ? `${spaceWord(to.slice(at + 1))} on ${to.slice(0, at).split(">").pop()}` : spaceWord(to);
+  }
   return String(sender(to.split(">").pop())).replace(/^(Another agent|t\d[0-9a-z]*)\b/, "Assistant");
 }
 
-// Who the chat's own agent is in its group chat: "Assistant" for a space's, its task's ref for a task's worker, else
+// Who the chat's own agent is in its group chat: "Assistant" for a space's, its task's title for a task's worker, else
 // its CLI's name ("Claude").
 export function selfName({ assistant = false, task = null, kind = null } = {}) {
   if (assistant) return "Assistant";
@@ -227,7 +245,7 @@ export function selfName({ assistant = false, task = null, kind = null } = {}) {
   return { claude: "Claude", codex: "Codex" }[kind] ?? "Agent";
 }
 
-// A name's initial for its avatar: a task ref's letters ("SHEP-4" → "S"), else its first letter.
+// A name's initial for its avatar: its first letter or digit.
 export const initialOf = (name) => (String(name ?? "").trim().match(/[A-Za-z0-9]/)?.[0] ?? "?").toUpperCase();
 
 // The session's first message: the first user item, not items[0] (#589: lines read out of it, like task news, come
@@ -238,7 +256,7 @@ export const firstUser = (items) => (items ?? []).findIndex((x) => x?.kind === "
 // data/chat-first/<name>.txt: the window's chat writes its slot's (else its origin's), the web app's its slot's (else
 // the agent's address). A chat opened again by the agent's address (after a reload) finds them by its labels (#592).
 export function firstKeys({ slot = null, labels = {}, origin = null, addr = null } = {}) {
-  return [...new Set([slot, labels?.["herdr.chat.slot"], labels?.["herdr.chat.origin"], origin, addr].filter(Boolean).map(String))];
+  return [...new Set([slot, labels?.["shepherdr.chat.slot"], labels?.["shepherdr.chat.origin"], origin, addr].filter(Boolean).map(String))];
 }
 
 // What the person typed, as markdown that shows it as typed (#591): a "<" or an "&" they wrote is a character, not
@@ -249,33 +267,79 @@ export function literal(text) {
 }
 
 // A user message the person didn't type, in words for its quiet row, else null: the session's first message when the
-// agent was started from a template (a coordinator), as a handoff, or for a task (herdr-task); and any message
+// agent was started from a template (a coordinator), as a handoff, or for a task (shepherdr-task); and any message
 // another agent sent with hc. i: its place in the conversation; start: the first byte read (0: the log's start).
 // first: where the session's first message is in the conversation (firstUser()).
 export function briefLabel(x, i, { start = null, template = null, task = false, sender = (f) => f, machineName = (m) => m, here = null, first = 0 } = {}) {
   if (x.from) return `Message from ${fromName(x, sender, { machineName, here })}`;
   if (i !== first || start !== 0) return null;
   if (/^<restart>/.test(x.text ?? "")) return "New session";
-  if (/^You are taking over this tab/.test(x.text ?? "") || /^herdr-handoff/.test(template ?? "")) return "Handoff from the previous agent";
+  if (/^You are taking over this tab/.test(x.text ?? "") || /^shepherdr-handoff/.test(template ?? "")) return "Handoff from the previous agent";
   if (template) return "New session";
   if (task) return "Task brief";
   return null;
 }
 
-// A task's news line: { mark (its dot), what (happened), text (the rest) }. Herdr's line is "HERD-4 needs you: Needs
-// a go (Fix login)", "HERD-4 is ready: Fix login · summary", ...: without the id and the title, split at its first
-// ": ". e: { ref, event, text, made } (made: from the task's own record, not a line Herdr sent); x: the task.
+// A task's brief as the first message of its chat (SHEP-330): what its agent was given, so a task's page is never blank.
+// The launch text (shepherdr-task's brief(): the worker's instructions, "Your task, \"<title>\":\n<prompt>", where it works, how
+// to finish, the Settings block) is cut to what the space's Assistant wrote, and the Settings block's lines are kept
+// apart, folded away on the page.
+const SETTINGS_RE = /(?:^|\n)Settings:[^\n]*\n((?:- [^\n]*(?:\n|$))+)/;
+// what comes after the prompt in a brief, each its own paragraph (shepherdr-task's launch.py brief())
+const AFTER_PROMPT = /\n\n(?:You work in \S|Before you say ready:|When the work is (?:finished|done)|Settings: \(|Your space's instructions)/;
+
+// The Settings block's lines ("Review: off", ...), else [].
+export function briefSettings(text) {
+  const m = SETTINGS_RE.exec(String(text ?? ""));
+  return m ? m[1].split("\n").filter((l) => l.startsWith("- ")).map((l) => l.slice(2).trim()).filter(Boolean) : [];
+}
+
+// The prompt a launch text carries ('Your task, "<title>":\n' up to where it works or how it finishes), else "".
+export function briefPrompt(text) {
+  const s = String(text ?? "");
+  // SHEP-322: 'Your task, "Fix login":' (an older shepherdr-task's: "Your task, SHOP-4:")
+  const at = /(?:^|\n)Your task, (?:"[^"\n]*"|[^\n:]+):\n/.exec(s);
+  if (!at) return "";
+  const rest = s.slice(at.index + at[0].length);
+  const end = AFTER_PROMPT.exec(rest);
+  return (end ? rest.slice(0, end.index) : rest).trim();
+}
+
+// The brief's message: { title, text, settings, from, state }. prompt: the task's own (as the Assistant wrote it),
+// else cut from the launch text; state: waiting (no agent yet), sent (its agent started and hasn't taken it in), read
+// (its agent took it in: its log has it).
+export function taskBrief({ title = "", prompt = "", launch = "", from = "Assistant", state = "waiting" } = {}) {
+  const text = String(prompt ?? "").trim() || briefPrompt(launch) || String(title ?? "");
+  const settings = briefSettings(launch);
+  return { title: String(title ?? ""), text, ...(settings.length ? { settings } : {}), from, state };
+}
+
+// A task's news line: { mark (its dot), what (happened), text (the rest) }. Herdr's line is '"Fix login" needs you:
+// Needs a go', '"Fix login" is ready · summary' (an older shepherdr-task's: "HERD-4 needs you: Needs a go (Fix login)",
+// "HERD-4 is ready: Fix login · summary"), ...: without the title (and the id), split at its first ": ".
+// e: { ref, event, text, made } (made: from the task's own record, not a line Herdr sent); x: the task.
 export function newsWords(e, x) {
   const mark = { started: "started", "working-again": "started", "needs-you": "needs", failed: "needs", ready: "ready", done: "done" }[e.event] ?? "other";
   const title = x?.title ?? "", one = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
   if (e.made) return { mark, what: e.event, text: e.event === "ready" ? one(x?.summary) || title : title };
-  let s = one(e.text);
-  if (s.startsWith(`${e.ref} `)) s = s.slice(e.ref.length + 1);
-  // Every line but ready's ends with the title in brackets.
-  let named = title;
-  if (e.event !== "ready") {
-    const m = title && s.endsWith(` (${one(title)})`) ? [null, one(title)] : / \(([^()]*)\)$/.exec(s);
-    if (m) { named = m[1]; s = s.slice(0, s.length - m[1].length - 3); }
+  let s = one(e.text), named = title;
+  // SHEP-322: '"Fix login" needs you: Needs a go', '"Fix login" is ready · summary': the title in quotes first, no id.
+  const q = title && s.startsWith(`"${one(title)}" `) ? `"${one(title)}" ` : /^"[^"]*" /.exec(s)?.[0];
+  if (q) {
+    named = q.slice(1, -2);
+    s = s.slice(q.length).replace(/^, /, "");
+    if (e.event === "ready") {
+      const text = s.replace(/^is ready(?: · )?/, "").replace(/ · For AGENTS\.md: .*$/, "").replace(/^For AGENTS\.md: .*$/, "");
+      return { mark, what: "ready", text: text || named };
+    }
+  } else {
+    // Before SHEP-322: "HERD-4 needs you: Needs a go (Fix login)", "HERD-4 is ready: Fix login · summary".
+    if (s.startsWith(`${e.ref} `)) s = s.slice(e.ref.length + 1);
+    // Every line but ready's ends with the title in brackets.
+    if (e.event !== "ready") {
+      const m = title && s.endsWith(` (${one(title)})`) ? [null, one(title)] : / \(([^()]*)\)$/.exec(s);
+      if (m) { named = m[1]; s = s.slice(0, s.length - m[1].length - 3); }
+    }
   }
   const i = s.indexOf(": ");
   const what = (i < 0 ? s : s.slice(0, i)).replace(/^is /, "") || e.event;
@@ -354,8 +418,8 @@ export function fitThumbs(sizes, width = Infinity) {
 
 // ---- subagents: an agent's own helper agents in herdr (SHEP-54) ----
 // What a worker (or an Assistant) starts with `hc run` for itself: a reviewer, a second opinion. Each is an hc child of
-// its terminal, labelled herdr.role reviewer or helper (herdr.task: its worker's task). Never a task's worker (an
-// Assistant's children are mostly workers: herdr.task without a helper role) nor an Assistant. Shown over its parent's
+// its terminal, labelled shepherdr.role reviewer or helper (shepherdr.task: its worker's task). Never a task's worker (an
+// Assistant's children are mostly workers: shepherdr.task without a helper role) nor an Assistant. Shown over its parent's
 // chat as a subagent row: its role and CLI, working / needs / done, how long, opening to its last messages and its own
 // chat. One that ended stays a while (it reported, its parent ended it).
 export const HELPER_ROLES = ["reviewer", "helper"];
@@ -381,12 +445,12 @@ export function bgGroups(items) {
   };
   return [...(sub.length ? [group("sub", sub)] : []), ...(proc.length ? [group("proc", proc)] : [])];
 }
-const roleOf = (k) => k?.labels?.["herdr.role"] ?? null;
+const roleOf = (k) => k?.labels?.["shepherdr.role"] ?? null;
 export const isHelper = (k) => HELPER_ROLES.includes(roleOf(k)) && !!k?.parent;
 
 // k's parent, as an address comparable with `addr`: another machine's terminal names its parent on that machine ("t5"
 // for "vm/t5").
-function parentAddr(k) {
+export function parentAddr(k) {
   const p = String(k?.parent ?? "");
   if (!p) return null;
   const m = String(k.address ?? "").includes("/") ? String(k.address).split("/")[0] : null;
@@ -394,9 +458,9 @@ function parentAddr(k) {
 }
 
 const AGENTS = { codex: "Codex", claude: "Claude Code", "claude-code": "Claude Code", pi: "Pi" };
-// its CLI: its herdr.agent label, else what hc says runs in it, else its command's name
+// its CLI: its shepherdr.agent label, else what hc says runs in it, else its command's name
 export function subagentCli(k) {
-  const a = k?.labels?.["herdr.agent"] ?? k?.agent ?? null;
+  const a = k?.labels?.["shepherdr.agent"] ?? k?.agent ?? null;
   if (a) return String(a).replace(/^claude-code$/, "claude");
   const argv = k?.foreground?.argv ?? k?.argv ?? [];
   const prog = argv.map((x) => String(x).split("/").pop()).find((x) => /^(claude|codex|pi)$/.test(x));

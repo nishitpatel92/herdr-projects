@@ -1,39 +1,69 @@
 // Which machine keeps the secrets (SecretsHome: core/secrets.js SECRETS_DOC), and, on that machine, every other
-// machine's agent asking for one (herdr.secret.want) answered by herdr-secret serve from the vault here, whether or not
+// machine's agent asking for one (shepherdr.secret.want) answered by shepherdr-secret serve from the vault here, whether or not
 // a window is open (the window's tab bar does it too while no service runs: lib/secrets.js serveRemote).
-// Secrets from the web: an agent's ask (herdr.secret.ask.<NAME> on its terminal) as 2.1's masked card, a value kept
-// in the vault on this machine with herdr-secret set (from stdin: a value is never in a command line, a chat or a log),
+// Secrets from the web: an agent's ask (shepherdr.secret.ask.<NAME> on its terminal) as 2.1's masked card, a value kept
+// in the vault on this machine with shepherdr-secret set (from stdin: a value is never in a command line, a chat or a log),
 // and the agent told by name only (core/secrets.js), as the window's card does. Settings > Secrets lists names only.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import type { MachineRow } from "./host.ts";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import type { Hub } from "./hub.ts";
-import { HOME, where } from "./paths.ts";
+import { DATA, HOME, where } from "./paths.ts";
 import * as SC from "../core/secrets.js";
 import * as HC from "../core/host.js";
+import { PY } from "../core/paths.js";
+import { spawn } from "./spawn.ts";
 
 const { NAME, ASK, asksIn, keptLine, declinedLine, SECRETS_DOC, secretsRecord, believeRecord, autoKeeper, followTo, COUNT_SCRIPT } = SC as any;
 const { HOST_DOC, newestHost } = HC as any;
-const VAULT = where().vault;
+const VAULT = resolve(process.env.SHEPHERDR_SECRET_VAULT || where().vault);
+const VAULT_DOC = "shepherdr.secret-vault";
 const MARK = where()["secret-remote"];
-const APP = process.env.HERDR_APP_HOME || join(HOME, ".config", "herdr-app");
-const BIN = [join(APP, "bin", "herdr-secret"), join(HOME, ".local", "share", "shepherdr", "bin", "herdr-secret"), join(HOME, ".local", "bin", "herdr-secret")].find(existsSync) ?? "herdr-secret";
+// shepherdr-secret beside this service (Shepherdr's own folder, or a checkout), else the installed one. It runs in
+// Shepherdr's own herdr-core session, as this service does (session.ts), so both read the same record.
+const BIN = [join(import.meta.dir, "..", "bin", "shepherdr-secret"), join(HOME, ".local", "share", "shepherdr", "bin", "shepherdr-secret"), join(HOME, ".local", "bin", "shepherdr-secret")].find(existsSync) ?? "shepherdr-secret";
 
-/** herdr-secret as installed here. */
+/** shepherdr-secret as installed here. */
 export const secretBin = () => BIN;
 
+/** One secret's value for the service's own use (a Mac's Screen Sharing password: service/screens.ts), never shown
+ *  nor logged, as the voice key is read (core/voice.js voiceKey): this machine's vault when it keeps the secrets (or
+ *  none is named yet), else the keeper's, read over herdr-core's link into memory only. Everywhere's value, or this
+ *  machine's own. undefined: none is set, or the keeper can't be asked now. */
+export async function secretValue(name: string, hub?: Pick<Hub, "call">): Promise<string | undefined> {
+  if (!NAME.test(name)) return undefined;
+  const p = spawn([BIN, "where", "--json"], { stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+  const out = await new Response(p.stdout).text();
+  let w: { here?: boolean; set?: boolean; name?: string | null } | null = null;
+  try { w = (await p.exited) === 0 ? JSON.parse(out) : null; } catch {}
+  const pick = (text: string) => {
+    try {
+      const all = (JSON.parse(text)?.secrets ?? []) as any[];
+      const e = all.find((x) => x?.name === name && x?.scope === "machine" && !x?.machine) ?? all.find((x) => x?.name === name && x?.scope === "everywhere");
+      return typeof e?.value === "string" && e.value ? e.value : undefined;
+    } catch { return undefined; }
+  };
+  if (!w || w.here || !w.set || !w.name || !hub) { try { return pick(readFileSync(VAULT, "utf8")); } catch { return undefined; } }
+  // the keeper's Everywhere value, as base64 so no output handling can change it
+  const script = `import base64, json, os\n${PY}\ntry:\n    v = json.load(open(SHEP(".herdr/vault.json")))\n    e = next((e for e in v.get("secrets", []) if e.get("name") == ${JSON.stringify(name)} and e.get("scope") == "everywhere" and isinstance(e.get("value"), str)), None)\n    print(base64.b64encode(e["value"].encode()).decode() if e else "")\nexcept Exception:\n    print("")\n`;
+  const r = await hub.call<{ code: number; stdout: string }>("machine.exec", { on: w.name, argv: ["python3", "-c", script], timeout: 15 }, 20_000).catch(() => null);
+  if (!r || r.code !== 0) return undefined;
+  const b64 = Buffer.from(r.stdout ?? "", "base64").toString("utf8").trim();
+  return b64 ? Buffer.from(b64, "base64").toString("utf8") : undefined;
+}
+
 async function run(args: string[], input?: string) {
-  const p = Bun.spawn([BIN, ...args], { stdin: input === undefined ? "ignore" : "pipe", stdout: "pipe", stderr: "pipe" });
+  const p = spawn([BIN, ...args], { stdin: input === undefined ? "ignore" : "pipe", stdout: "pipe", stderr: "pipe" });
   if (input !== undefined) { (p.stdin as any).write(input); (p.stdin as any).end(); }
   const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
   return { code: await p.exited, out, err };
 }
 async function hc(args: string[]) {
-  const p = Bun.spawn([process.env.SHEPHERDR_HC || "hc", ...args], { stdout: "ignore", stderr: "ignore", stdin: "ignore" });
+  const p = spawn([process.env.SHEPHERDR_HC || "hc", ...args], { stdout: "ignore", stderr: "ignore", stdin: "ignore" });
   return p.exited;
 }
 
-/** A level as 2.1 names it (all, m:<machine>, p:<machine>:<space>) as herdr-secret's flags, and its words. */
+/** A level as 2.1 names it (all, m:<machine>, p:<machine>:<space>) as shepherdr-secret's flags, and its words. */
 function scope(level: string): { args: string[]; words: string } {
   if (level === "all") return { args: [], words: "Everywhere" };
   // the machine and the space as the window keeps them: another machine's by its name, its space as "<machine>/<id>"
@@ -48,14 +78,73 @@ function scope(level: string): { args: string[]; words: string } {
   throw new Error("Not a place a secret can be kept.");
 }
 
-export class Secrets {
-  /** local: this machine's vault, as a count (tests give their own) */
-  constructor(private hub: Hub, private local = localVault) {}
+/** A secret ask that closed without the person keeping or declining it (its agent withdrew it with shepherdr-secret
+ *  cancel, its terminal is gone, or its task finished): a quiet "No longer needed" line where it was asked. */
+export type SecretEnd = { id: string; address: string; name: string; why: string; at: number; how: string };
+type Seen = { id: string; address: string; name: string; why: string; at: number };
+export const NO_LONGER = "No longer needed";
 
-  /** Every agent's waiting asks: [{ address, name, why }]. */
-  asks() {
+export class Secrets {
+  /** each ask seen open, by its id, with when it was first seen (its label holds no time) */
+  seen = new Map<string, Seen>();
+  /** closed asks, newest last, the last 200 */
+  ends: SecretEnd[] = [];
+  /** asks the person answered here (kept or declined): those close without a line */
+  private answered = new Set<string>();
+  /** a newly seen ask's moment, not yet written */
+  private unsaved = false;
+
+  /** local: this machine's vault, as a count (tests give their own); file: where seen and ended asks are kept */
+  constructor(private hub: Hub, private local = localVault, private file: string | null = join(DATA, "secret-asks.json")) {
+    try {
+      const j = JSON.parse(readFileSync(this.file!, "utf8"));
+      for (const x of j.seen ?? []) this.seen.set(x.id, x);
+      this.ends = j.ends ?? [];
+    } catch {}
+  }
+
+  /** Every agent's waiting asks: [{ address, name, why, at }]. */
+  asks(): { address: string; name: string; why: string; id: string; at: number }[] {
     return [...this.hub.terminals.values()].filter((t) => t.state === "live")
-      .flatMap((t) => asksIn(t.labels).map((a: any) => ({ address: t.address, ...a })));
+      .flatMap((t) => asksIn(t.labels).map((a: any) => {
+        const id = `secret:${t.address}:${a.name}`;
+        // first seen now: its card keeps this moment, its place in the chat (saved with the next change)
+        if (!this.seen.has(id)) { this.seen.set(id, { id, address: t.address, name: a.name, why: a.why, at: Date.now() }); this.unsaved = true; }
+        return { address: t.address, ...a, id, at: this.seen.get(id)!.at };
+      }));
+  }
+
+  /** The closed asks of an agent, for its chat's quiet lines. */
+  endsOf(address: string) { return this.ends.filter((e) => e.address === address); }
+
+  /** Closes what no longer waits (every few seconds, from main): an ask whose label is gone (withdrawn, or its
+   *  terminal ended) ends as "No longer needed", and so does one whose agent's task finished (done: by address),
+   *  its label cleared so Needs you, the badge and the feeds let it go. An ask that comes back opens again. */
+  async sweep(done: (address: string) => boolean = () => false) {
+    // no terminals at all: herdr-core isn't read yet (a start, a reconnect), not every agent gone
+    if (!this.hub.terminals.size) return;
+    const now = this.asks();
+    let changed = false;
+    for (const a of now) {
+      if (done(a.address)) { await hc(["label", a.address, `${ASK}${a.name}=`]); continue; }
+      if (this.ends.some((e) => e.id === a.id)) { this.ends = this.ends.filter((e) => e.id !== a.id); changed = true; }
+    }
+    const open = new Set(now.filter((a) => !done(a.address)).map((a) => a.id));
+    for (const s of [...this.seen.values()]) {
+      if (open.has(s.id)) continue;
+      this.seen.delete(s.id);
+      changed = true;
+      if (this.answered.delete(s.id)) continue;
+      this.ends = [...this.ends.filter((e) => e.id !== s.id), { ...s, how: NO_LONGER }].slice(-200);
+    }
+    if (changed || this.unsaved) this.save();
+    return changed;
+  }
+
+  private save() {
+    if (!this.file) return;
+    this.unsaved = false;
+    try { writeFileSync(`${this.file}.tmp`, JSON.stringify({ seen: [...this.seen.values()], ends: this.ends })); renameSync(`${this.file}.tmp`, this.file); } catch {}
   }
 
   /** Every kept secret by name: Everywhere's, and each space's (by its id as the snapshot has it). */
@@ -84,7 +173,7 @@ export class Secrets {
     if (!NAME.test(name)) throw new Error("Name it like an environment variable: GITHUB_TOKEN.");
     const s = scope(level);
     if (value === null) {
-      if (card) { await hc(["label", card.address, `${ASK}${name}=`]); await this.hub.send(card.address, declinedLine(name)); return; }
+      if (card) { this.answered.add(`secret:${card.address}:${name}`); await hc(["label", card.address, `${ASK}${name}=`]); await this.hub.send(card.address, declinedLine(name)); return; }
       const r = await run(["rm", name, ...s.args]);
       if (r.code !== 0) throw new Error(r.err.trim() || "It wasn't removed.");
       return;
@@ -93,10 +182,14 @@ export class Secrets {
     if (!v) throw new Error("Type or paste the value first.");
     const r = await run(["set", name, ...s.args], v);
     if (r.code !== 0) throw new Error(r.err.trim().split("\n").pop() || "It wasn't kept.");
+    const prefix = `Kept ${name} in vault `;
+    const result = r.out.trimEnd();
+    const vault = result.startsWith(prefix) ? result.slice(prefix.length) : "on the machine that keeps secrets";
     // as the window's: every agent waiting for this name hears it's kept
     for (const a of this.asks().filter((x) => x.name === name)) {
+      this.answered.add(a.id);
       await hc(["label", a.address, `${ASK}${name}=`]);
-      await this.hub.send(a.address, keptLine(name, s.words));
+      await this.hub.send(a.address, keptLine(name, s.words, vault));
     }
   }
 }
@@ -177,14 +270,14 @@ export class SecretsHome {
         .filter((c) => c.here || !choices.length || choices.some((x) => x.name === c.name)) };
   }
 
-  /** Each other machine's request, once, from here only (herdr-secret serve also refuses a second answer). */
+  /** Each other machine's request, once, from here only (shepherdr-secret serve also refuses a second answer). */
   serve() {
     if (!this.me || !this.here()) return;
     for (const t of this.hub.terminals.values()) {
-      const w = t.labels?.["herdr.secret.want"];
+      const w = t.labels?.["shepherdr.secret.want"];
       if (!w || !t.address.includes("/") || this.served.has(w)) continue;
       this.served.add(w);
-      void Bun.spawn([BIN, "serve", t.address], { stdin: "ignore", stdout: "ignore", stderr: "ignore" }).exited.catch(() => {});
+      void spawn([BIN, "serve", t.address], { stdin: "ignore", stdout: "ignore", stderr: "ignore" }).exited.catch(() => {});
     }
     if (this.served.size > 200) this.served.clear();
   }
@@ -210,6 +303,10 @@ export class SecretsHome {
     try {
       const st = await this.hub.call<any>("server.status", {});
       this.me = { id: String(st?.core?.id ?? ""), name: String(st?.core?.name ?? "") };
+      // Only this core needs the location. Agents can compare paths without opening either vault.
+      const layout = await this.hub.call<{ value: unknown; version: number }>("doc.get", { name: VAULT_DOC }, 8000).catch(() => null);
+      if (layout && layout.value !== VAULT)
+        await this.hub.call("doc.set", { name: VAULT_DOC, value: VAULT, version: layout.version }).catch(() => {});
       const ml = await this.hub.call<{ machines: any[] }>("machine.list", {});
       this.machines = new Map((ml.machines ?? []).filter((m) => !m.temporary).map((m) => [String(m.name), { id: m.id ? String(m.id) : null, state: String(m.state ?? "") }]));
       const get = (on: string | null) => this.hub.call<{ value: any; version: number }>("doc.get", { name: SECRETS_DOC, ...(on ? { on } : {}) }, 8000).catch(() => null);

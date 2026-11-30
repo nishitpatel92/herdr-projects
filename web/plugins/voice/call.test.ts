@@ -233,25 +233,31 @@ test("a socket that never got a call (the server refused it) is an error at once
   expect(errors).toEqual(['The voice connection failed.'])
 })
 
-test('SHEP-113: the call shows Listening, Thinking, Working (what, in plain words) and Speaking from its real events', async () => {
+test('the call knows Listening, Thinking, Working and Speaking from its real events (SHEP-326: never words)', async () => {
   const ws = await start()
   ws.say({ type: 'state', state: 'listening' })
-  expect([call.callPhase(), call.callDoing()]).toEqual(['listening', ''])
+  expect(call.callPhase()).toBe('listening')
   ws.say({ type: 'state', state: 'thinking' })
   expect(call.callPhase()).toBe('thinking')
-  ws.say({ type: 'state', state: 'working', doing: 'checking tasks' })
-  expect([call.callPhase(), call.callDoing()]).toEqual(['working', 'checking tasks'])
+  ws.say({ type: 'state', state: 'working' })
+  expect(call.callPhase()).toBe('working')
   // its "On it." plays: Speaking while it plays, and still Working after (the tool runs on)
   const ctx = FakeContext.last
   ws.onmessage?.({ data: new Int16Array(1600).buffer })
   expect(call.callPhase()).toBe('speaking')
   ctx.currentTime = 1
-  expect([call.callPhase(), call.callDoing()]).toEqual(['working', 'checking tasks'])
+  expect(call.callPhase()).toBe('working')
   // the tool's result: thinking about the answer, then listening once it's said
   ws.say({ type: 'state', state: 'thinking' })
-  expect([call.callPhase(), call.callDoing()]).toEqual(['thinking', ''])
+  expect(call.callPhase()).toBe('thinking')
   ws.say({ type: 'state', state: 'listening' })
   expect(call.callPhase()).toBe('listening')
+  // an older service's words: nothing here takes them
+  ws.say({ type: 'heard', text: 'secret plans' })
+  ws.say({ type: 'said', text: 'more secret plans' })
+  expect(call.callPhase()).toBe('listening')
+  expect(Object.keys(call)).not.toContain('onCaption')
+  expect(Object.keys(call)).not.toContain('callDoing')
 })
 
 test('SHEP-124: a voice action minimizes the full-screen call, but not call_view, a look, or a click that opened it', async () => {
@@ -300,4 +306,41 @@ test('SHEP-173: an end by itself says why (the limit, the line); after the perso
   ws.close()
   await new Promise((r) => setTimeout(r, 400))
   expect(endedWhy).toEqual(['it reached the 2-hour limit', null])
+})
+
+test('SHEP-251: handed on to Shepherdr Wake: the page lets go quietly (no end, no reconnect, no chime) and can take it back', async () => {
+  errors.length = 0
+  endedWhy.length = 0
+  const handed: string[] = []
+  const p = call.startCall('p:h1', (m) => errors.push(m), undefined, undefined, (why) => endedWhy.push(why), { title: 'Shepherdr', hangUp: () => {}, mute: () => {} }, (id) => handed.push(id))
+  const ws = FakeSocket.all.at(-1)!
+  ws.open()
+  ws.say({ type: 'call', id: 'call-9' })
+  await p
+  const c = FakeContext.last, chimesBefore = c.played.length
+  ws.say({ type: 'handed' })
+  expect(handed).toEqual(['call-9'])
+  // no end for the server, the socket closed, the microphone off, the audio closed without the end chime
+  expect(ws.sent.filter((m) => (m as { type?: string })?.type === 'end')).toEqual([])
+  expect(ws.readyState).toBe(3)
+  expect(tracks.at(-1)!.readyState).toBe('ended')
+  expect(c.state).toBe('closed')
+  expect(c.played.length).toBe(chimesBefore)
+  expect(audioSession.type).toBe('auto')
+  // no reconnect, even back on screen
+  const n = FakeSocket.all.length
+  fire('visibilitychange')
+  await new Promise((r) => setTimeout(r, 300))
+  expect(FakeSocket.all.length).toBe(n)
+  expect(errors).toEqual([])
+  expect(endedWhy).toEqual([])
+  // Take it back: the same call by its id
+  const back = call.startCall('p:h1', (m) => errors.push(m), undefined, undefined, (why) => endedWhy.push(why), null, (id) => handed.push(id), 'call-9')
+  const again = FakeSocket.all.at(-1)!
+  expect(again.url).toBe('wss://box.example.ts.net/shepherdr/api/voice?chat=p%3Ah1&resume=call-9')
+  again.open()
+  again.say({ type: 'resumed', id: 'call-9' })
+  await back
+  expect(call.callPhase()).toBe('listening')
+  expect(errors).toEqual([])
 })

@@ -88,7 +88,7 @@ test("the processes have the last say: a job no process holds open is gone", () 
 
 test("Codex: a shell of its own that outlives two looks is a job; its hooks and a shell's own shells aren't", () => {
   const b = new BgJobs();
-  const tree = "ok\n  100     1 codex\n  200   100 /bin/bash -lc npm run dev\n  201   200 node server.js\n  202   200 /bin/sh -c inner\n  300   100 sh -c ~/.codex/herdr-agent-state.sh working\n  400   100 node mcp-server.js\n";
+  const tree = "ok\n  100     1 codex\n  200   100 /bin/bash -lc npm run dev\n  201   200 node server.js\n  202   200 /bin/sh -c inner\n  300   100 sh -c ~/.codex/shepherdr-agent-state.sh working\n  400   100 node mcp-server.js\n";
   b.read("codex", 100, tree, 1000);
   expect(b.list("codex", null)).toEqual([]);
   b.read("codex", 100, tree, 6000);
@@ -118,4 +118,15 @@ test("JOBS sees the output file a job's process holds open, stops it, and reads 
     agent.kill();
     rmSync(dir, { recursive: true });
   }
+});
+
+test("#1101: a background agent whose end note names it by its task id alone ends", async () => {
+  // launched just now (running() drops a helper silent for hours)
+  const start = [
+    call("a1", "Agent", { description: "Look around", prompt: "x", run_in_background: true }).replace(at, new Date().toISOString()),
+    result("a1", "Async agent launched successfully. agentId: ab29f (internal ID)", { isAsync: true, status: "async_launched", agentId: "ab29f" }),
+  ];
+  expect((await conv(start)).running().map((h) => h.desc)).toEqual(["Look around"]);
+  const end = "<task-notification>\n<task-id>ab29f</task-id>\n<output-file>/tmp/x/tasks/ab29f.output</output-file>\n<status>completed</status>\n<summary>Agent \"Look around\" finished</summary>\n</task-notification>";
+  expect((await conv([...start, enqueue(end)])).running()).toEqual([]);
 });

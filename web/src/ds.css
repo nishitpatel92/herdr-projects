@@ -1,0 +1,730 @@
+/* Shepherdr's design system (3.2): tokens, sizes and classes. Desktop by default, phone under .app.phone. */
+:root{color-scheme:light;--canvas:#fff;--well:#fafafa;--raised:#f5f5f5;--overlay:#fff;--control:rgb(0 0 0/.05);--control2:rgb(0 0 0/.1);--fg:#0a0a0a;--sub:#404040;--muted:#737373;--line:rgb(0 0 0/.08);--line2:rgb(0 0 0/.12);--mine:#e5e5e5;--rx:#fff;--scrim:rgb(0 0 0/.3);--green:#15803d;--blue:#0369a1;--link:#1d4ed8;--amber:#b45309;--red:#dc2626;--term:#0a0a0a;--shadow:0 8px 28px rgb(0 0 0/.14)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--canvas:#121212;--well:#0a0a0a;--raised:#1e1e1e;--overlay:#1f1f1f;--control:rgb(255 255 255/.1);--control2:rgb(255 255 255/.16);--fg:#fafafa;--sub:#d4d4d4;--muted:#a3a3a3;--line:rgb(255 255 255/.08);--line2:rgb(255 255 255/.12);--mine:rgb(255 255 255/.14);--rx:#262626;--scrim:rgb(0 0 0/.6);--green:#4ade80;--blue:#7dd3fc;--link:#8ab4f8;--amber:#fbbf24;--red:#f87171;--shadow:0 0 0 0 transparent}}
+:root[data-theme="dark"]{color-scheme:dark;--canvas:#121212;--well:#0a0a0a;--raised:#1e1e1e;--overlay:#1f1f1f;--control:rgb(255 255 255/.1);--control2:rgb(255 255 255/.16);--fg:#fafafa;--sub:#d4d4d4;--muted:#a3a3a3;--line:rgb(255 255 255/.08);--line2:rgb(255 255 255/.12);--mine:rgb(255 255 255/.14);--rx:#262626;--scrim:rgb(0 0 0/.6);--green:#4ade80;--blue:#7dd3fc;--link:#8ab4f8;--amber:#fbbf24;--red:#f87171;--shadow:0 0 0 0 transparent}
+/* Night (#1505): true black for OLED, picked by hand. Not Dark with the canvas swapped: on #000 nothing sits lower
+   than the page, so every layer steps up from it (well, then bubbles and cards, then menus), the hairlines are a
+   little stronger to keep layers apart without shadows, and the scrim is darker so a sheet still lifts off the page */
+:root[data-theme="night"]{color-scheme:dark;--canvas:#000;--well:#0a0a0a;--raised:#171717;--overlay:#121212;--control:rgb(255 255 255/.12);--control2:rgb(255 255 255/.18);--fg:#fafafa;--sub:#d4d4d4;--muted:#a3a3a3;--line:rgb(255 255 255/.1);--line2:rgb(255 255 255/.16);--mine:rgb(255 255 255/.16);--rx:#1f1f1f;--scrim:rgb(0 0 0/.75);--green:#4ade80;--blue:#7dd3fc;--link:#8ab4f8;--amber:#fbbf24;--red:#f87171;--term:#0a0a0a;--shadow:0 0 0 0 transparent}
+*{box-sizing:border-box}[hidden]{display:none!important}html{background:var(--canvas);-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--canvas);color:var(--fg);font:16px/24px InterVariable,ui-sans-serif,system-ui,sans-serif;font-feature-settings:"cv02","cv03","cv04","cv11";-webkit-font-smoothing:antialiased}
+button,input{font:inherit;color:inherit;letter-spacing:inherit}
+button{position:relative;margin:0;padding:0;border:0;background:none;cursor:pointer;text-align:inherit}
+@media(pointer:coarse){button::before{content:"";position:absolute;left:50%;top:50%;width:max(100%,var(--hit,44px));height:max(100%,var(--hit,44px));transform:translate(-50%,-50%)}}
+:focus-visible{outline:2px solid var(--fg);outline-offset:2px}
+input:focus-visible,textarea:focus-visible{outline:0}
+/* a press on a touch screen: no browser box and no text picked up by a long press; the app's own states show it */
+button,[role="tab"],summary,.lk{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+@media(pointer:coarse){
+  .tab:active,.seg button:active,.pt:active,.send:active,.grp:active,.fold:active,.keys button:active,.fchip button:active,.hpath:active,.tg:active,.banner>button.n:active,.thumb:active,button.ref:active,.lk:active,a.pic:active,a.fchip:active,.atb:active,.arm:active{opacity:.6}
+}
+p,h2,h3{margin:0}small{font-size:inherit}
+
+/* sizes (SHEP-317): one scale, three steps. Desktop with a mouse is dense; .tap (a finger is the pointer: a tablet, or
+   any phone layout) is sized for a fingertip; .phone only adds taller list rows and a lower header. Every tappable
+   thing on .tap is at least --hit across, either itself or through its ::before pad, with no neighbour's pad over it
+   (web/demo/tap-check.ts measures it). Text: 16 px body and 14 px second lines on touch, never smaller to tap. */
+.app{--ui:14px;--uil:20px;--sec:13px;--secl:18px;--hd:48px;--row:32px;--row2:52px;--btn:32px;--btns:28px;--ib:28px;--tab:28px;--ic:16px;--gut:16px;--h1:16px;--chip:32px;
+  --hit:44px;--field:32px;--side:240px;--side-min:180px;--tgw:36px;--tgh:20px;--key:24px;--send:32px;--rz:12px;--ath:72px;
+  width:100%;font-size:var(--ui);line-height:var(--uil)}
+/* the list's width: a dragged one, never under --side-min, so a short machine name beside its two buttons is not cut on
+   a touch layout (a finger's buttons are wider) */
+.app{--sidec:max(var(--side-min),var(--side-w,var(--side)))}
+.app.tap{--ui:16px;--uil:24px;--sec:14px;--secl:20px;--hd:56px;--row:44px;--row2:56px;--btn:40px;--btns:36px;--ib:44px;--tab:44px;--ic:20px;--h1:18px;--chip:40px;
+  --field:44px;--side:288px;--side-min:232px;--tgw:44px;--tgh:24px;--key:36px;--send:40px;--rz:16px;--ath:80px}
+.app.phone{--hd:52px;--row:48px}
+
+/* atoms */
+.i{width:var(--ic);height:var(--ic);flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.i *{vector-effect:non-scaling-stroke}.i.f{fill:currentColor;stroke:none}.i.s16{width:16px;height:16px}.i.s20{width:20px;height:20px}.i.s22{width:22px;height:22px}
+.c-ask{color:var(--amber)}.c-ready{color:var(--green)}.c-working{color:var(--amber)}.c-red{color:var(--red)}.c-mute{color:var(--muted)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:var(--btn);padding:0 12px;border-radius:8px;background:var(--control);font-size:var(--sec);line-height:var(--secl);font-weight:500;white-space:nowrap;flex:none}
+.btn:hover{background:var(--control2)}.btn.s{height:var(--btns);padding:0 10px}
+.btn.pri{background:var(--fg);color:var(--canvas)}.btn.str{background:var(--control2)}.btn.danger{color:var(--red)}
+/* a press shows at once, by touch, mouse or keyboard (Enter and Space press it too): darker, a touch smaller. A button
+   that asks the server keeps that look while it goes (.going), then a spinner and its words say it is busy (.busy,
+   ui.tsx ActBtn); the card's other buttons wait, disabled. No motion with reduced motion. */
+.btn:active:not(:disabled),.btn.going{box-shadow:inset 0 0 0 999px var(--control2)}
+.btn.pri:active:not(:disabled),.btn.pri.going{box-shadow:none;opacity:.8}
+.chip:active:not(:disabled),.chip.going{background:var(--control2)}
+.btn:active:not(:disabled),.chip:active:not(:disabled){transform:scale(.97)}
+.btn.busy,.chip.busy{cursor:progress}.btn.busy .i,.chip.busy .i{margin-left:-2px}
+.chip.busy{display:inline-flex;align-items:center;gap:6px}
+.acterr{display:block;text-align:right}.card .s.c-red{color:var(--red)}
+@media(prefers-reduced-motion:reduce){.btn:active:not(:disabled),.chip:active:not(:disabled){transform:none}}
+.ib{display:inline-grid;place-items:center;width:var(--ib);height:var(--ib);border-radius:8px;color:var(--muted);flex:none}
+.ib:hover,.ib[aria-pressed="true"],.ib[aria-expanded="true"]{background:var(--control);color:var(--fg)}
+.cnt{display:inline-block;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--control2);color:var(--fg);font-size:12px;line-height:18px;font-weight:600;text-align:center;font-variant-numeric:tabular-nums;flex:none}
+.ib .cnt,.pt .cnt{position:absolute;top:-5px;right:-7px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;font-size:11px;line-height:16px;background:var(--fg);color:var(--canvas);box-shadow:0 0 0 2px var(--canvas)}
+/* a header button's count sits on its icon's corner, not the button's: on touch the button is nearly the header's height,
+   so a badge on its edge crossed the header's top line (SHEP-387) */
+.ib .cnt{top:calc(50% - var(--ic)/2 - 8px);right:calc(50% - var(--ic)/2 - 10px)}
+.row{display:flex;align-items:center;gap:8px;width:100%;min-height:var(--row);padding:0 8px;border-radius:8px;color:var(--sub);min-width:0}
+button.row:hover,.row[aria-current="true"],.rowx:has(>.row[aria-current="true"]){background:var(--control);color:var(--fg)}
+.rowx:has(>.row[aria-current="true"])>.row{background:none}
+.row .n{flex:1;min-width:0}.row .n,.l1,.l2{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.l1,.l2{display:block}.l2,.row .v{color:var(--muted);font-size:var(--sec);line-height:var(--secl)}
+.row .v{flex:none;font-variant-numeric:tabular-nums}
+.row2{min-height:var(--row2)}
+/* a space's whole folder at the top of its menu (SHEP-302), set like a row: its icon in the rows' icon column */
+.pop .fwhere{display:flex;align-items:flex-start;gap:8px;padding:6px 8px;color:var(--sub);font-size:var(--sec);line-height:var(--secl);user-select:text}
+.pop .fwhere .i{flex:none;margin-top:calc((var(--secl) - var(--ic)) / 2);color:var(--muted)}.pop .fwhere .n{flex:1;min-width:0}
+.pop .fwhere .l1{white-space:normal;overflow-wrap:anywhere;color:var(--fg)}.pop .fwhere .l2{white-space:normal;overflow-wrap:anywhere}
+.row.danger{color:var(--red)}.row.off{opacity:.45}.row.dim{opacity:.6}
+.row .i:not([class*="c-"]){color:var(--muted)}.row.danger .i{color:inherit}
+.rowx{display:flex;align-items:center;border-radius:8px;min-width:0}.rowx>.row{flex:1}
+.lab{padding:12px 8px 4px;color:var(--muted);font-size:var(--sec);line-height:var(--secl)}
+/* a machine's heading (SHEP-342): its name (a button when it carries a warning mark), then its own filter and New space,
+   in the column of the rows' ⋯ below */
+.lab.mh{display:flex;align-items:center;gap:0;padding:8px 0 0 8px;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.mh>.mn{display:flex;align-items:center;gap:8px;flex:1;min-width:0;height:var(--ib);color:inherit;font:inherit;text-align:left}
+.mh>.mn>.n{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mh .mf{flex:none;color:var(--fg)}
+.mh>.mn>.i{flex:none}.mempty{padding:4px 8px}
+/* its fold: a quiet chevron that turns, the name area folds (SHEP-438); held by a finger, it lifts to be dragged */
+.mh>.mn>.chev{color:var(--muted);transition:transform .16s cubic-bezier(.2,0,0,1)}.mh>.mn[aria-expanded="false"]>.chev{transform:rotate(-90deg)}
+.mh[data-held]{background:var(--control);border-radius:8px}
+@media(prefers-reduced-motion:reduce){.mh>.mn>.chev{transition:none}}
+.hint{color:var(--muted);font-size:var(--sec);line-height:var(--secl)}
+.tabs{display:flex;gap:4px;padding:0 var(--gut) 8px}
+.tab{height:var(--tab);padding:0 10px;border-radius:6px;color:var(--muted);font-size:var(--sec);font-weight:500}
+.tab[aria-pressed="true"]{background:var(--control);color:var(--fg)}
+.seg{display:inline-flex;padding:2px;border-radius:8px;background:var(--control);max-width:100%}
+.seg button{height:var(--tab);padding:0 10px;border-radius:6px;color:var(--muted);font-size:var(--sec);font-weight:500;white-space:nowrap}
+.seg button[aria-pressed="true"]{background:var(--control2);color:var(--fg)}
+.tg{width:var(--tgw);height:var(--tgh);padding:2px;border-radius:calc(var(--tgh)/2);background:var(--control2);flex:none}
+.tg i{display:block;width:calc(var(--tgh) - 4px);height:calc(var(--tgh) - 4px);border-radius:50%;background:var(--sub);transition:transform .2s}
+.tg[aria-checked="true"],.tg.on{background:var(--fg)}.tg[aria-checked="true"] i,.tg.on i{background:var(--canvas);transform:translateX(calc(var(--tgw) - var(--tgh)))}
+.inp{display:block;width:100%;height:var(--field);padding:0 12px;border:0;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line2);font-size:var(--ui)}
+.inp:focus{box-shadow:inset 0 0 0 1px var(--muted)}.inp::placeholder,.cin::placeholder{color:var(--muted)}
+.logo{display:grid;place-items:center;width:20px;height:20px;border-radius:6px;box-shadow:inset 0 0 0 1px var(--line2);color:var(--sub);font-size:10px;line-height:1;font-weight:600;flex:none}
+.meter{height:4px;border-radius:2px;background:var(--control2)}.meter i{display:block;width:var(--w);height:100%;border-radius:2px;background:var(--fg)}.meter.hot i{background:var(--amber)}
+.num{font-weight:600;font-variant-numeric:tabular-nums}
+
+/* frame */
+.device{position:relative;display:grid;border-radius:16px}
+.app.phone .device{border-radius:24px;box-shadow:inset 0 0 0 1px var(--line2);overflow:clip}
+.shell{position:relative;display:grid;grid-template-columns:var(--sidec) minmax(0,1fr);align-items:start;min-width:0}
+.shell.has-pane{grid-template-columns:var(--sidec) minmax(0,1fr) var(--pane-w,380px)}
+.shell.noside{grid-template-columns:minmax(0,1fr)}.shell.noside.has-pane{grid-template-columns:minmax(0,1fr) var(--pane-w,380px)}
+.app.phone .shell,.app.phone .shell.has-pane{grid-template-columns:minmax(0,1fr)}
+.shell.noside .side,.app.phone .shell .side,.app.phone .shell.has-pane .chat{display:none}
+.col{display:flex;flex-direction:column;min-width:0}.scroll{flex:1;min-height:0}.foot{flex:none}
+.side{display:flex;flex-direction:column;gap:1px;padding:8px;border-right:1px solid var(--line);min-width:0;overflow-x:hidden}
+.pane{border-left:1px solid var(--line)}.app.phone .pane{border-left:0}
+/* SHEP-336: the chat swapped to the right of the pane; the list stays at the far left */
+.shell.swap.has-pane{grid-template-columns:var(--sidec) var(--pane-w,380px) minmax(0,1fr)}.shell.swap.noside.has-pane{grid-template-columns:var(--pane-w,380px) minmax(0,1fr)}
+.shell.swap .pane{border-left:0;border-right:1px solid var(--line)}
+.hd{display:flex;align-items:center;gap:4px;height:var(--hd);padding:0 12px;flex:none;min-width:0}
+.hd{border-bottom:1px solid transparent}.hd.sc{border-bottom-color:var(--line)}
+.ttl{flex:1;min-width:0;padding:0 4px}
+.chat-heading{flex:1;min-width:0}
+.chat-heading>.t2{padding-inline:4px}
+/* where the chat is, beside its name (SHEP-360): dim secondary text, no pill; it gives way before the name, from its
+   start, and a finger gets a taller hit area than it shows */
+.ttl:has(>.hpath){display:flex;align-items:center;gap:0}.ttl>.tbtn{flex:none;max-width:100%}.ttl>.tbtn:has(+.hpath){max-width:calc(100% - 44px)}
+/* a header too narrow for both: the path goes, the name stays whole */
+.ttl:has(>.hpath){container-type:inline-size}@container (max-width:160px){.ttl>.hpath{display:none}.ttl>.tbtn:has(+.hpath){max-width:100%}}
+.hpath{position:relative;display:flex;align-items:baseline;flex:0 1 auto;min-width:44px;padding:10px 6px 10px 2px;margin:-10px 0;color:var(--muted);font-size:var(--sec);line-height:var(--secl);font-weight:400;white-space:nowrap}
+.hpath:hover,.hpath[aria-expanded="true"]{color:var(--sub)}
+.hp,.hm{min-width:0;overflow:hidden;text-overflow:ellipsis}.hp{flex:0 1 auto}.hp.cut{direction:rtl}.hp bdi{direction:ltr}.hm{flex:none;max-width:60%}.hp:not(.cut){flex:none}.hp:not(.cut)+.hm{flex:0 1 auto;max-width:none}.hm::before{content:"·";padding:0 4px}
+.t1{font-weight:600}.t1,.t2{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.t2{color:var(--muted);font-size:var(--sec);line-height:var(--secl)}
+/* an open task's status line under its title (#1473): its ring, small, then its words, one line cut with … */
+.t2>.hline{display:flex;align-items:center;gap:6px;min-width:0}.hline>.tring{width:14px}.hline>.tring>.i{width:14px;height:14px}.hline>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.hline>.head-agent{flex:none;max-width:65%;padding-left:6px;border-left:1px solid var(--line)}
+.tbtn{display:inline-flex;align-items:center;gap:4px;max-width:100%;height:var(--btn);padding:0 8px;margin-left:-4px;border-radius:8px;font-weight:600;min-width:0}
+.chat-heading .tbtn{height:var(--uil)}
+.tbtn:hover,.tbtn[aria-expanded="true"]{background:var(--control)}.tbtn span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* SHEP-326: the call's mark, no words: a live wave of whoever talks, still dots that breathe while it connects */
+/* the call's wave fills the box's row up to the mic, as dictation's does (one wave, wave.tsx) */
+.vmark{display:flex;align-items:center;flex:1 1 0;min-width:0;height:24px;color:var(--fg)}.app.tap .vmark{height:28px}
+/* a wave's canvas fills its box and never sizes it (wave.tsx) */
+.wv{position:relative;display:block;min-width:0;overflow:hidden}.wv>canvas{position:absolute;inset:0;display:block;width:100%;height:100%}
+.vmark.wait{animation:calm 1.6s ease-in-out infinite}
+.vwave{width:100%;height:100%}
+.vwave.off{color:var(--muted)}
+@media(prefers-reduced-motion:reduce){.vmark.wait{animation:none}}
+
+/* list (sidebar and drawer) */
+.brand{display:flex;align-items:center;gap:4px;height:var(--hd);margin-top:-8px;padding-left:4px;flex:none}
+.brand b{flex:1;font-weight:600;padding-left:4px}
+.side .foot{margin-top:16px;padding:8px 0 0;border-top:1px solid var(--line)}
+.side .sub{padding-left:24px}
+.h2{display:flex;align-items:center;justify-content:space-between;padding:12px 4px 4px 8px;font-size:18px;line-height:24px;font-weight:600}
+
+/* chat */
+.chat .scroll,.chat>.foot{padding-inline:max(var(--gut),calc((100% - var(--chat-w,720px))/2))}
+.msgs{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;justify-items:start;align-content:start;padding-block:8px 16px;font-size:16px;line-height:24px}
+.b{max-width:min(82%,560px);padding:6px 14px;border-radius:18px;background:var(--raised);overflow-wrap:anywhere;text-wrap:pretty}
+.b.mine{justify-self:end;background:var(--mine)}.gap{margin-top:8px}
+button.b{cursor:pointer}
+.time{justify-self:center;margin:12px 0 4px;color:var(--muted);font-size:12px;line-height:16px}
+.ref{display:inline-flex;align-items:center;gap:6px;margin-top:12px;color:var(--muted);font-size:14px;line-height:20px}
+/* a link in words (SHEP-439): one link blue, --link, on every bubble in both themes (at least 6:1 on its background,
+   test/link-color.test.ts checks), its own hue apart from --blue's sky and the amber and red of a status. Always
+   underlined, the line fainter until a hover; no visited colour; a press dims it, a focus ring in its own blue */
+.lk,.md a{color:var(--link);text-decoration:underline;text-decoration-color:color-mix(in srgb,var(--link) 45%,transparent);text-decoration-thickness:1px;text-underline-offset:3px;border-radius:2px;cursor:pointer}
+.lk:hover,.md a:hover{text-decoration-color:currentColor}
+.lk:active,.md a:active{opacity:.6}
+.lk:focus-visible,.md a:focus-visible{outline-color:var(--link)}
+/* a message: its bubble slides right to reply (the Reply panel grows behind it), the quick bar sits on its open side */
+/* its one column never grows past the wrapper's cap (minmax(0,1fr), not auto), and the bubble and its chips stay inside
+   it: a quote's one line (white-space:nowrap) would otherwise widen both to its full length, past the chat column */
+.bw{position:relative;display:grid;grid-template-columns:minmax(0,1fr);justify-self:start;max-width:min(82%,560px)}.bw.mine{justify-self:end}
+.pane .bw{max-width:92%}.bw>.bmv>.b{max-width:100%}
+.bmv{position:relative;display:grid;grid-template-columns:minmax(0,1fr);justify-items:start}.bw.mine>.bmv{justify-items:end}
+.bmv.settle,.tslide .settle,.rowx.tsl>.settle{transition:transform 320ms cubic-bezier(.25,1.12,.4,1)}
+/* a task's row slides to reply to it like a message (SHEP-332's slide): its Reply behind it, in one line */
+.tslide,.rowx.tsl{position:relative;isolation:isolate}.tslide{touch-action:pan-y pinch-zoom}.rowx.tsl>.row.tk{touch-action:pan-y pinch-zoom}
+.tslide>.tmv{display:inline-flex;align-items:center;gap:inherit;min-width:0;max-width:100%}
+:is(.tslide,.rowx.tsl)>.rpl{flex-direction:row;gap:6px;border-radius:8px;z-index:-1}
+.quote.qtask{display:flex;align-items:center;gap:6px;max-width:100%;border:0;border-left:2px solid var(--line2);background:none;font:inherit;font-size:14px;line-height:20px;text-align:start;cursor:pointer}
+.quote.qtask>.qt1{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--sub)}.quote.qtask>.qt2{flex:0 4 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.quote.qtask>.qt2::before{content:"· "}
+.quote.qtask>.tring{flex:none}.quote.qtask>.tring>.i{width:16px;height:16px}
+.app.tap button.quote{min-width:var(--hit);min-height:var(--hit)}
+.rpl{position:absolute;inset-block:0;left:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;overflow:hidden;border-radius:18px;background:var(--control2);color:var(--fg);font-size:var(--sec);line-height:var(--secl);font-weight:600;white-space:nowrap;pointer-events:none}
+.rpl.on{background:var(--fg);color:var(--canvas)}
+.qb{position:absolute;z-index:3;display:flex;align-items:center;gap:8px;transform:translateY(-50%)}
+.qb.r{left:100%;padding-left:8px}.qb.l{right:100%;padding-right:8px;flex-direction:row-reverse}
+.qb.over{transform:none;top:auto!important;bottom:-20px}.qb.over.r{left:auto;right:8px;padding:0}.qb.over.l{right:auto;left:8px;padding:0}
+.qbx{display:flex;gap:2px;padding:4px;border-radius:12px;background:var(--overlay);box-shadow:inset 0 0 0 1px var(--line2),var(--shadow)}
+.qb.l .qbx{flex-direction:row-reverse}
+.qbtn{display:grid;place-items:center;width:max(var(--btn),var(--ib));height:max(var(--btn),var(--ib));border-radius:8px;color:var(--sub)}
+.qbtn:hover,.qbtn[aria-expanded="true"]{background:var(--control);color:var(--fg)}
+.qt{color:var(--muted);font-size:12px;line-height:16px;white-space:nowrap;font-variant-numeric:tabular-nums}
+/* reactions, placed as Claude Duet places them: a small pill pinned to the bubble's top corner that faces the middle
+   of the chat (top right for the agent's, top left for yours), straddling it: half above the top edge, half past the
+   side edge. Several sit side by side there, growing toward the middle. It hugs its emoji (width:max-content and
+   flex:none, never a stretched track): a surface a step above the chat with a hairline, the emoji at 18 px. Out of the
+   flow, it reserves no space below; a bubble with one gets a little room above so the chip clears the message there.
+   Where the bubble fills the column, the chip moves in to stay inside it (--rx-dx, set by the plugin's fit()).
+   Its states are rx- classes only: 3.2.4's just-added chip carried "pop", the menu's own class, and drew as a 200px
+   floating bar until a reload. The pill stays small inside a full-size button on touch screens. */
+.bw:has(>.bmv>.rxs){margin-top:14px}
+.app.tap .bw:has(>.bmv>.rxs){margin-top:calc(var(--hit) / 2)}
+.rxs{position:absolute;z-index:1;top:0;left:calc(100% - 18px);right:auto;display:flex;gap:4px;width:max-content;margin:0;transform:translate(var(--rx-dx,0px),-50%)}
+.bw.mine .rxs{left:auto;right:calc(100% - 18px);flex-direction:row-reverse}
+.rxc{display:inline-grid;place-items:center;flex:none;border-radius:8px}
+.app.tap .rxc{min-width:var(--hit);min-height:var(--hit)}
+.rxc::before{content:none}
+.rx-pill{display:inline-flex;align-items:center;justify-content:center;gap:3px;min-width:34px;height:28px;padding:0 8px;border-radius:999px;background:var(--rx);box-shadow:inset 0 0 0 1px var(--line2);color:var(--sub);font-size:12px;line-height:16px;font-weight:600;font-variant-numeric:tabular-nums}
+.rx-pill .e{font-size:15px;line-height:1}
+.rxc:hover>.rx-pill{background:color-mix(in srgb,var(--fg) 6%,var(--rx))}
+.rxc[aria-pressed="true"]>.rx-pill{background:color-mix(in srgb,var(--blue) 18%,var(--rx))}
+.rxc[aria-pressed="true"]:hover>.rx-pill{background:color-mix(in srgb,var(--blue) 26%,var(--rx))}
+.rxc.rx-pending{opacity:.6}
+.rxc.rx-new>.rx-pill{animation:rxpop 280ms cubic-bezier(.25,1.12,.4,1)}
+@keyframes rxpop{0%{transform:scale(.3);opacity:0}60%{transform:scale(1.12);opacity:1}100%{transform:scale(1)}}
+@media(prefers-reduced-motion:reduce){.rxc.rx-new>.rx-pill{animation:none}.settle{transition:none!important}}
+/* a finger's long press opens the menu, not the system's word selection (Select text turns it back on) */
+@media(pointer:coarse){.b[data-menu]:not(.sel){-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}}
+.b[data-menu]{touch-action:pan-y pinch-zoom}
+.chat .scroll{overflow-x:hidden}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+.chip{height:var(--chip);padding:0 12px;border-radius:999px;box-shadow:inset 0 0 0 1px var(--line2);font-size:14px;line-height:20px;font-weight:500}
+.oth{flex-basis:100%;display:grid;gap:8px}
+.chip:hover{background:var(--control)}
+.card{display:grid;gap:8px;width:min(82%,560px);padding:12px 16px;border-radius:12px;box-shadow:inset 0 0 0 1px var(--line2);font-size:var(--ui);line-height:var(--uil)}
+.pane .card,.pane .b{max-width:92%}.pane .card{width:92%}
+.card .t{font-weight:600}.card .s{color:var(--muted);font-size:var(--sec);line-height:var(--secl)}
+.acts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
+.bars{display:grid;gap:8px;padding:12px;border-radius:8px;background:var(--raised);color:var(--sub);font-size:var(--sec);line-height:var(--secl)}
+.bars i{display:block;width:var(--w);height:6px;border-radius:3px;background:var(--control2)}.bars i.g{background:var(--green)}
+.fold{display:inline-flex;align-items:center;gap:4px;color:var(--muted);font-size:var(--sec);line-height:var(--secl);justify-self:start}
+.fold.quiet{align-items:flex-start;max-width:92%;text-align:start;overflow-wrap:anywhere}.fold.quiet .i{flex:none;margin-top:calc((var(--secl) - 16px) / 2)}.fold.quiet .qv{margin-inline-start:-4px}
+.fold.quiet .ql{min-width:0}.fold.quiet .qm{font-variant-numeric:tabular-nums;white-space:nowrap}.fold.quiet .qm::before{content:"·";margin-inline:4px;color:var(--muted)}
+.quietb{display:grid;gap:6px;max-width:min(92%,640px);max-height:min(50vh,360px);overflow:auto;overscroll-behavior:contain;margin-inline-start:20px;padding:8px 12px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);color:var(--sub);font-size:var(--sec);line-height:var(--secl)}
+.quietb .qw{margin:0}.quietb .qt{white-space:pre-wrap;overflow-wrap:anywhere}
+.quietb .qf{display:grid;gap:2px;margin:0;padding:0;color:var(--muted)}.quietb .qf li{display:flex;align-items:center;gap:4px;overflow-wrap:anywhere}.quietb .qf .i{flex:none}
+.files{display:grid;gap:2px;color:var(--sub);font:13px/20px ui-monospace,SFMono-Regular,Menlo,monospace}
+.files :is(span,button){display:flex;justify-content:space-between;gap:12px;text-align:start}.files button{color:inherit;font:inherit;border-radius:4px}.files button:hover{color:var(--fg)}.files em{font-style:normal;color:var(--muted);white-space:nowrap}
+.code{display:flex;align-items:center;gap:4px;max-width:100%;min-height:36px;padding:4px 4px 4px 12px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);font:13px/20px ui-monospace,SFMono-Regular,Menlo,monospace}
+.code code{flex:1;min-width:0;overflow-wrap:anywhere}.card .code{width:100%}
+.donerow{display:inline-flex;align-items:center;gap:8px;color:var(--muted);font-size:14px;line-height:20px;padding:2px 0}
+.banner{display:flex;align-items:center;gap:8px;width:100%;min-width:0;min-height:max(40px,var(--row));margin-bottom:8px;padding:0 4px 0 12px;border-radius:12px;box-shadow:inset 0 0 0 1px var(--line2);font-size:14px;line-height:20px}
+.banner .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.banner>button.n{text-align:left;align-self:stretch;margin-block:-4px}
+.app.tap .banner{padding-right:0}.app.tap .banner>.ib{width:var(--hit);height:100%;border-radius:0 12px 12px 0}
+.cbox{display:grid;container-type:inline-size;border-radius:16px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line2)}
+.cbox:focus-within{box-shadow:inset 0 0 0 1px var(--muted)}
+.cin{width:100%;height:max(44px,var(--row));padding:0 16px;border:0;background:none;font-size:16px;line-height:24px}
+.cbar{display:flex;align-items:center;gap:4px;min-width:0;padding:0 6px 6px}.sp{flex:1}
+.agent{display:inline-flex;align-items:center;gap:6px;min-width:0;height:var(--btns);padding:0 6px;border-radius:8px;font-size:14px;line-height:20px}
+.agent:hover{background:var(--control)}.agent .m{min-width:0;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.agent .e{min-width:0;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.agent .e:not(.pm){flex:none}
+/* short of room, the line drops its logo, then its chevron, then its permission mode before the effort is cut (picker.tsx) */
+.agent[data-drop~="logo"]>.logo,.agent[data-drop~="chev"]>.i:last-child,.agent[data-drop~="perm"]>.pm{display:none}
+.agent>.i{color:var(--muted)}
+.pick-summary{display:inline-flex;align-items:center;max-width:100%;vertical-align:top}
+.pick-summary>.pick-model,.pick-summary>.pick-mode{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pick-summary>.pick-effort{flex:none;white-space:nowrap}
+.pick-summary>.pick-effort,.pick-summary>.pick-mode{margin-inline-start:4px}
+.speed-bolts{display:inline-flex;align-items:center;flex:none;vertical-align:middle;margin-inline-start:3px}
+.speed-bolts>.i+.i{margin-inline-start:-6px}
+.agent>.speed-bolts,.pk-v>.speed-bolts{margin-inline-start:0}
+@container (max-width:336px){
+  .cbar:has(>.agent){flex-wrap:wrap}
+  .cbar>.agent{flex-basis:calc(100% - var(--ib) - 4px);justify-content:flex-start}
+  .app.tap .cbar>.agent{min-height:var(--hit)}
+}
+/* Update <agent> (plugins/chat/update.tsx): a quiet button beside the agent line, a small blue dot on it */
+.agent-upd{position:relative}.agent-upd::after{content:"";position:absolute;top:calc(50% - 9px);right:calc(50% - 9px);width:6px;height:6px;border-radius:50%;background:var(--blue)}
+.send{display:grid;place-items:center;width:var(--send);height:var(--send);border-radius:50%;background:var(--fg);color:var(--canvas);flex:none}
+.chat>.foot,.pane>.foot{padding-bottom:12px}.pane>.foot{padding-inline:var(--gut)}
+.empty{display:grid;justify-items:center;gap:4px;padding:64px 24px;text-align:center;justify-self:stretch}
+.empty b{font-size:18px;line-height:24px;font-weight:600}.empty span{color:var(--muted);font-size:14px;line-height:20px}
+
+/* terminal */
+.term{margin:0;padding:12px 16px;background:var(--term);color:#d4d4d4;font:13px/20px ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere;min-height:var(--term-h,140px)}
+.tdr{border-top:1px solid var(--line2);background:var(--term);color:#a3a3a3}
+.tbar{display:flex;align-items:center;height:calc(var(--ib) + 4px);padding:0 4px 0 16px;font-size:13px;line-height:18px}.tbar span{flex:1}
+.tbar .ib{color:#a3a3a3}.tbar .ib:hover{background:rgb(255 255 255/.1);color:#fafafa}
+.tin{display:flex;align-items:center;gap:8px;padding:0 16px 12px;background:var(--term);color:#737373;font:13px/20px ui-monospace,SFMono-Regular,Menlo,monospace}
+.tin input{flex:1;min-width:0;height:var(--btns);border:0;background:none;color:#fafafa;font:inherit}
+.app.tap .tin input{font-size:16px}
+.abar{display:flex;align-items:center;justify-content:space-between;gap:8px;justify-self:stretch;margin-bottom:8px;color:var(--muted);font-size:var(--sec)}
+.msgs>.term{justify-self:stretch;border-radius:8px}
+
+/* panes */
+.pane .scroll{padding:0 8px 16px}.pane .tabs{padding-inline:8px}
+.grp{display:flex;align-items:center;gap:4px;width:100%;height:var(--row);padding:0 8px;border-radius:8px;color:var(--muted);font-size:var(--sec);line-height:var(--secl)}
+.grp .i{transition:transform .15s}.grp[aria-expanded="false"] .i{transform:rotate(-90deg)}
+.status{display:flex;gap:6px;padding:0 8px 8px;font-size:14px;line-height:20px;white-space:nowrap;overflow:hidden}
+.status span{color:var(--muted)}.status .lk{color:var(--link)}
+.pane .msgs{padding-inline:8px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+.tile{display:grid;gap:6px;padding:8px;border-radius:12px;min-width:0}.tile:hover{background:var(--control)}
+
+/* overlays */
+.layer{position:absolute;inset:0;pointer-events:none;z-index:20}.layer>*{pointer-events:auto}
+.scrim{position:absolute;inset:0;background:var(--scrim)}.scrim.clear{background:none}
+.pop{position:absolute;min-width:200px;max-width:320px;padding:4px;border-radius:12px;background:var(--overlay);box-shadow:inset 0 0 0 1px var(--line2),var(--shadow)}
+.pop hr{height:1px;margin:4px 8px;border:0;background:var(--line)}
+.pop .cap{padding:6px 8px 2px;color:var(--muted);font-size:var(--sec);line-height:var(--secl)}
+.sheet{left:0;right:0;max-width:none;padding:8px 8px 16px;border-radius:16px 16px 0 0}
+.sheet::before{content:"";display:block;width:36px;height:4px;margin:0 auto 8px;border-radius:2px;background:var(--control2)}
+.sheet.form{display:grid;gap:12px;padding:8px 16px 16px}
+.sheet .hd{padding:0 4px;height:var(--hd)}.sheet .hd .t1{font-size:16px}
+.dlg{position:absolute;left:50%;transform:translateX(-50%);display:grid;gap:12px;width:min(400px,calc(100% - 32px));padding:20px;border-radius:16px;background:var(--overlay);box-shadow:inset 0 0 0 1px var(--line2),var(--shadow)}
+.dlg.wide{width:min(560px,calc(100% - 32px))}
+.dlg h2,.sheet h2{font-size:16px;line-height:24px;font-weight:600}.dlg p{color:var(--muted);font-size:14px;line-height:20px}
+.fld{display:grid;gap:4px;justify-items:start}.fld>span{color:var(--muted);font-size:var(--sec);line-height:var(--secl)}.fld>.inp{justify-self:stretch}
+.nsr{display:grid;margin:-4px -8px 0}
+.fake{display:flex;align-items:center;min-height:var(--field);padding:6px 12px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line2);justify-self:stretch}
+.pk{display:grid;gap:4px}.pk .hd{height:var(--btn);padding:0;margin-bottom:4px}.pk .inp{margin-bottom:4px}
+.pk .list{display:grid;gap:1px;align-content:start;min-height:240px}
+.pk-gap{width:20px;flex:none}.pk-v{color:var(--fg);font-weight:500}
+.drawer{position:absolute;left:0;top:0;bottom:0;width:84%;max-width:340px;display:flex;flex-direction:column;gap:1px;padding:8px;background:var(--well);border-radius:24px 0 0 24px}
+.drawer .foot{margin-top:16px;padding-top:8px;border-top:1px solid var(--line)}.drawer .sub{padding-left:24px}
+.win{position:absolute;left:16px;right:16px;max-width:880px;margin:0 auto;display:grid;grid-template-columns:200px minmax(0,1fr);border-radius:16px;background:var(--overlay);box-shadow:inset 0 0 0 1px var(--line2),var(--shadow);overflow:clip}
+.win .nav{display:grid;gap:1px;align-content:start;padding:12px 8px;background:var(--well)}
+.win .pg{padding:12px 24px 24px;min-width:0}
+.win .pg>.x{float:right;margin:0 -12px 0 8px}
+.win h3{margin:24px 0 8px;font-size:var(--h1);line-height:24px;font-weight:600}.win .pg>h3:first-of-type{margin-top:4px}
+.app.phone .win{left:0;right:0;grid-template-columns:minmax(0,1fr);border-radius:0;box-shadow:none}
+.app.phone .win .pg{padding:0 16px 24px}.app.phone .win .nav{padding:0 8px 16px;background:none}.app.phone .win .hd{padding:0 4px}
+.srow{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:var(--row2);padding:8px 0;border-top:1px solid var(--line)}
+h3+.srow,.hint+.srow,.banner+.srow,.promise+.srow{border-top:0}
+.srow .n{flex:1;min-width:0}.srow .n small{display:block;color:var(--muted);font-size:var(--sec);line-height:var(--secl)}
+.srow .val{color:var(--muted);font-size:var(--sec);line-height:var(--secl);text-align:right;min-width:0}
+.srow.wrap{flex-wrap:wrap}.srow.wrap .n{min-width:min(10rem,100%)}
+.note{padding:8px 12px;border-radius:8px;background:var(--raised);color:var(--sub)}
+.mcard{display:grid;gap:12px;margin-top:8px;padding:16px;border-radius:12px;box-shadow:inset 0 0 0 1px var(--line2)}
+.mcard .nm{font-weight:600;white-space:nowrap}
+.mcard .mtasks{display:grid;gap:2px;font-size:14px;overflow-wrap:anywhere}
+.mcard .mtasks .hint:first-child{margin-bottom:2px}
+.mcard .mkept{display:flex;align-items:center;justify-content:space-between;gap:12px;overflow-wrap:anywhere}
+.tri{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.tri>div{display:grid;gap:4px}
+.stp{display:flex;align-items:center;gap:4px}.stp .num{min-width:3.5em;text-align:center}.stp .tg{margin-left:8px}
+.um{display:grid;grid-template-columns:56px minmax(0,1fr);gap:4px 12px;align-items:center}.um .num{font-size:18px;line-height:24px}
+/* toasts (toasts.ts): a stack at the top, newest last, clear of the message box at the bottom; the list itself lets
+   clicks through, only a toast takes them */
+.toasts{position:fixed;left:50%;top:60px;transform:translateX(-50%);z-index:60;display:flex;flex-direction:column;gap:8px;width:max-content;max-width:min(480px,calc(100% - 32px));margin:0;padding:0;list-style:none;pointer-events:none}
+.toast{display:flex;align-items:flex-start;gap:8px;max-width:100%;padding:8px 6px 8px 12px;border-radius:8px;background:var(--overlay);box-shadow:inset 0 0 0 1px var(--line2),var(--shadow);font-size:14px;line-height:20px;pointer-events:auto;animation:toastin .18s ease-out}
+.toast>.i{margin-top:2px}.toast .tt{flex:1;min-width:0;overflow-wrap:anywhere}
+.toast .ts{display:block;color:var(--muted);user-select:text}.toast .ta{flex:none;height:20px;padding:0 6px;border-radius:6px;font-weight:600;color:var(--link)}.toast .ta:hover{background:var(--control)}
+.toast .tx{display:grid;place-items:center;width:20px;height:20px;margin-left:2px;border-radius:6px;color:var(--muted);flex:none}
+.toast .tx:hover{background:var(--control);color:var(--fg)}
+.toast.err{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--red) 40%,transparent),var(--shadow)}
+@keyframes toastin{from{opacity:0;transform:translateY(-6px)}}
+@media(prefers-reduced-motion:reduce){.toast{animation:fade .18s}}
+
+/* phone bar and voice */
+.bar{display:flex;align-items:center;gap:8px;padding:8px 12px 12px}
+.pill{flex:1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));height:60px;padding:3px;border-radius:30px;background:var(--raised)}
+.pt{display:grid;justify-items:center;align-content:center;gap:2px;border-radius:27px;color:var(--muted);font-size:11px;line-height:14px;font-weight:500}
+.pt[aria-pressed="true"]{background:var(--control);color:var(--fg)}
+.pt .w{position:relative;display:grid}.pt .cnt{box-shadow:0 0 0 2px var(--raised)}
+
+/* resizable edges */
+.rz{display:none;position:absolute;top:0;bottom:0;width:var(--rz);cursor:col-resize;touch-action:none;z-index:15}
+.rz::after{content:"";position:absolute;top:0;bottom:0;left:calc(50% - 1px);width:2px}
+/* the edge stays the pane's hairline; a mouse's hover or a drag shows where it grabs. Not :hover on a touch screen:
+   Android keeps it after a tap, which left a thick light line on the swapped divider (SHEP-352) */
+.rz.on::after{background:var(--muted)}
+@media (hover:hover) and (pointer:fine){.rz:hover::after{background:var(--muted)}}
+.app:not(.phone) .shell:not(.noside) .rzs{display:block;left:calc(var(--sidec) - var(--rz)/2)}
+.app:not(.phone) .shell.has-pane .rzp{display:block;right:calc(var(--pane-w,380px) - var(--rz)/2)}
+.app:not(.phone) .shell.swap.has-pane .rzp{right:auto;left:calc(var(--sidec) + var(--pane-w,380px) - var(--rz)/2)}
+.app:not(.phone) .shell.swap.noside.has-pane .rzp{left:calc(var(--pane-w,380px) - var(--rz)/2)}
+.rzh{height:8px;margin-top:-4px;cursor:row-resize;touch-action:none;position:relative;z-index:15}
+.rzh:hover,.rzh.on{background:var(--control2)}
+
+button.fake{gap:8px;width:100%;text-align:left}
+button.fake:hover{background:var(--control)}
+button.fake .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+button.fake .n b{font-weight:500}
+button.fake .n span,button.fake>.i{color:var(--muted)}
+
+.crow{display:flex;align-items:center;min-width:0}
+.crow .cin{flex:1;min-width:0;text-overflow:ellipsis}
+.cin::placeholder{text-overflow:ellipsis}
+/* the agent's suggested replies above the box (SHEP-186), as smart replies are: one line of pills, all alike (outlined,
+   no first pick filled); a row that scrolls sideways (no bar) rather than wrapping. A bubble always shows its whole
+   text, never an ellipsis (a tap sends all of it, SHEP-463): one longer than its line wraps to a second line, its
+   bubble taller, the others staying centred pills (agents keep to 30 characters, one line; web/shared/suggest.ts leaves
+   out one far over). A short one (a "1") is never narrower than it is tall: at least the send button and, by touch,
+   the 44 px fingertip (--sugh), its text centred. Hover only with a mouse, so a tap never leaves an outlined bubble grey.
+   A held press is the app's (edit), never the phone's text selection or callout.
+   It has its own space under the chat (the chat's scroll ends above it, nothing of the chat behind it), its first
+   bubble at the box's left edge (its 4 px padding, pulled back out at the sides, only makes room for a focus ring, never over the chat), 8 px between bubbles and
+   down to the box. Where more bubbles continue sideways, that edge fades softly (--fl, --fr: stick.ts rowEdges). */
+/* what the agent left running in the background (chat/jobs.tsx), over the replies and the box: quiet rows, one
+   line for two or more that opens to the list (it scrolls in place past a few), each opening to its output and Stop */
+.jobs{display:grid;justify-items:start;gap:2px;margin:0 0 6px}.jobs .fold.quiet{max-width:100%}
+.jobl{display:grid;justify-items:start;gap:2px;max-height:min(40svh,320px);overflow:auto;overscroll-behavior:contain;width:100%}
+.jobb{justify-items:start;justify-self:stretch;max-width:640px}.jobb .jobc{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:18px;color:var(--muted)}
+.jobb .jobo{margin:0;max-height:180px;overflow:auto;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:18px}.jobb .jobw{margin:0;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.sugs{--fl:0px;--fr:0px;display:flex;align-items:center;gap:8px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;margin:0 -4px 4px;padding:4px;-webkit-mask-image:linear-gradient(to right,transparent,#000 var(--fl),#000 calc(100% - var(--fr)),transparent);mask-image:linear-gradient(to right,transparent,#000 var(--fl),#000 calc(100% - var(--fr)),transparent)}
+/* the chat's bottom edge, above the box and the replies: what scrolls under it fades over 16 px (the list's own
+   bottom gap, so at the end nothing is faded) instead of being sliced. Only over a chat with its box, never a terminal. A space's chat and
+   a task's (in the middle or in the side pane) alike.
+   #1499: a mask on what scrolls, not a layer over it (a layer rounded one shade off the background into a band and
+   dimmed the scroll bar's end); the scroll bar's own strip (--sbw: ui.tsx useScrolled) stays out of it. */
+:is(.chat,.pane)>.foot{position:relative}
+:is(.chat,.pane):has(>.foot>.cbox):not(:has(>.scroll>.msgs>.tw))>.scroll{-webkit-mask:linear-gradient(#000,#000) right/var(--sbw,0px) 100% no-repeat,linear-gradient(to bottom,#000 calc(100% - 16px),transparent);mask:linear-gradient(#000,#000) right/var(--sbw,0px) 100% no-repeat,linear-gradient(to bottom,#000 calc(100% - 16px),transparent)}
+.sugs::-webkit-scrollbar{display:none}
+/* #1504: scrolled up away from the chat's end, a round ↓ floats over the chat's bottom right, above the box and its
+   lines; its count is the messages that came since (the app's badge). A tap glides back to the newest. */
+.toend{position:absolute;right:4px;bottom:calc(100% + 12px);z-index:2;display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:var(--overlay);color:var(--sub);box-shadow:inset 0 0 0 1px var(--line2),var(--shadow);animation:fade .15s ease-out}
+.toend::after{content:"";position:absolute;inset:-4px;border-radius:50%}
+.toend .cnt{position:absolute;top:-6px;right:-6px;min-width:18px;background:var(--fg);color:var(--canvas);box-shadow:0 0 0 2px var(--canvas)}
+.toend.asks{width:auto;gap:8px;grid-auto-flow:column;padding:0 14px;border-radius:999px;color:var(--fg);font-size:14px;font-weight:500}.toend.asks::after{border-radius:999px}.toend.asks .dot{width:8px;height:8px;border-radius:50%;background:var(--red)}
+.msgs>.ref.mine{justify-self:end}
+/* #1560: messages held for the agent's turn, a row each over the box: Send now, Edit, Remove */
+.held{display:grid;gap:4px;margin-bottom:8px}.hrow{display:flex;align-items:center;gap:8px;min-height:44px;padding:4px 4px 4px 12px;border-radius:12px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line2)}
+.hw{display:grid;flex:1;min-width:0}.hw>span{overflow:hidden;overflow-wrap:anywhere}.ht{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;font-size:14px;line-height:20px}.hs{color:var(--muted);font-size:13px;line-height:18px}.hrow>.fold{flex:none;margin:0;padding:0 8px;min-height:36px;color:var(--fg);font-weight:500}
+@media(hover:hover){.toend:hover{color:var(--fg);background:var(--raised)}}
+.sug{--sugh:max(36px,var(--send));flex:none;max-width:min(280px,78%);min-width:var(--sugh);min-height:var(--sugh);padding:2px 14px;border-radius:calc(var(--sugh)/2);text-align:center;box-shadow:inset 0 0 0 1px var(--line2);background:var(--canvas);color:var(--sub);font-size:var(--sec);line-height:var(--secl);overflow-wrap:anywhere;text-wrap:balance;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:pan-x}
+@media (hover:hover) and (pointer:fine){.sug:hover{background:var(--control)}}
+.sug:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.app.tap .sug{--sugh:max(var(--hit),var(--send))}
+/* a tapped one lifts away as it sends (chat client.tsx SUG_GO_MS); with reduced motion it just sends */
+.sug:active{transform:scale(.97)}
+.sug.go{animation:sugout .14s cubic-bezier(.4,0,1,1) forwards;pointer-events:none}
+@media(prefers-reduced-motion:reduce){.sug:active{transform:none}}
+@keyframes sugout{to{transform:translateY(-8px) scale(.96);opacity:0}}
+
+/* screens */
+.scr{position:relative;border-radius:12px;overflow:hidden;background:var(--well);box-shadow:inset 0 0 0 1px var(--line2)}
+.scr.drive{box-shadow:0 0 0 2px var(--fg)}
+.sbar{display:flex;align-items:center;gap:12px;min-height:var(--btn)}
+.sbar .who{flex:1;min-width:0;display:flex;align-items:center;gap:8px;color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;flex:none;background:var(--blue)}
+.dot.ask{background:var(--amber)}
+.dot.you{background:var(--fg)}
+.thumb{position:relative;display:block;width:100%;border-radius:8px;overflow:hidden;box-shadow:inset 0 0 0 1px var(--line2)}
+.card.live{padding:8px;gap:8px}
+.card.live .s{display:flex;align-items:center;gap:8px;padding:0 4px 2px}
+
+.addr{display:flex;align-items:center;gap:4px;margin-bottom:8px}
+.addr .inp{flex:1;min-width:0}
+.addr .inp:disabled{color:var(--muted)}
+
+/* task rows: title, what it says, where it runs; icons sit on the first line */
+.row.tk{align-items:flex-start;padding-block:8px}
+.row.tk>.tring{margin-top:calc((var(--uil) - var(--ic))/2)}
+.row.tk .v{line-height:var(--uil)}
+.rowx:has(>.row.tk){align-items:flex-start}
+.rowx:has(>.row.tk)>.ib{margin-top:calc(8px + (var(--uil) - var(--ib))/2)}
+
+.cbar.wrap{flex-wrap:wrap}
+.cbar.wrap .sp{flex:1 0 0}
+
+.cin.fb{display:block;height:auto;min-height:104px;padding:12px 16px 0;resize:none;font-family:inherit;color:inherit}
+
+/* review round 1: chat pieces */
+.atile{width:min(240px,72%);margin-top:4px}
+.card .atile{width:min(240px,100%);margin:0}
+.fchips{display:flex;flex-wrap:wrap;gap:6px;padding:8px 8px 0}
+.fchips.mine{justify-content:flex-end;padding:0;margin-top:12px}
+.fchip{display:inline-flex;align-items:center;gap:6px;height:var(--btns);padding:0 8px;border-radius:8px;background:var(--control);font-size:var(--sec);line-height:var(--secl)}
+.fchip button{display:grid;place-items:center;color:var(--muted)}
+/* SHEP-345: what a share put in the box (Shared to #space, Change) */
+.fchip.shared .where{max-width:min(240px,46vw);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fchip button.chg{display:block;color:var(--fg);font-weight:600}
+/* a chip in the message box holds its own buttons: they sit over the bigger touch area a finger gets (.fchip::after) */
+.cbox .fchip>button{position:relative;z-index:1;align-self:stretch}
+textarea.cin{display:block;height:max(44px,var(--row));min-height:max(44px,var(--row));padding:10px 16px;resize:none;overflow:hidden;font-family:inherit;color:inherit}
+.tw{position:relative}
+.tcap{position:absolute;inset:0;width:100%;height:100%;opacity:0;border:0;background:none;font-size:16px;cursor:text;touch-action:none}
+.keys{display:flex;flex:none;gap:6px;padding:8px 12px 12px;background:var(--term);overflow-x:auto;scrollbar-width:none}.keys button{flex:1 0 auto;max-width:64px}
+.keys button{min-width:max(34px,var(--ib));height:max(36px,var(--ib));padding:0 6px;border-radius:8px;background:rgb(255 255 255/.1);color:#fafafa;font:13px/20px ui-monospace,SFMono-Regular,Menlo,monospace;text-align:center}
+
+.emo{display:flex;gap:2px;padding:4px}
+.emo button{flex:1;min-width:40px;height:44px;border-radius:10px;font-size:24px;line-height:1;text-align:center}
+.emo button:hover{background:var(--control)}
+.emo button[aria-pressed="true"]{background:color-mix(in srgb,var(--blue) 16%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--blue) 55%,transparent)}
+.pop:has(>.emo:only-child){min-width:0;border-radius:999px;padding:2px}.pop>.emo:only-child button{border-radius:999px}
+.card .thumb{max-width:280px}
+textarea.cin::placeholder{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tw .term{padding-bottom:12px}
+
+.fchips.mine{margin-top:4px}
+.emo button .i{margin:auto}
+
+/* the full-screen layout */
+/* ---- the try-out only: a real full-screen layout ---- */
+html,body{height:100%}body{padding:0;overflow:hidden}
+.app,.app.phone{max-width:none;height:var(--app-h,100dvh)}
+.device,.app.phone .device{height:100%;grid-template-rows:minmax(0,1fr) auto auto;border-radius:0;box-shadow:none}
+.shell{height:100%;min-height:0;align-items:stretch}
+.side{overflow-y:auto}.col{height:100%;min-height:0}.scroll{overflow-y:auto}
+.side>*,.drawer>*{flex:none}.side .foot,.drawer .foot{margin-top:auto}
+.msgs{min-height:100%}
+.layer{position:fixed}
+.win{position:fixed;inset:max(16px,calc((100dvh - 640px)/2)) max(16px,calc((100% - 880px)/2));margin:0}
+.win .nav,.win .pg{overflow-y:auto;min-height:0}
+.app.phone .win{inset:0;display:block;overflow-y:auto}.app.phone .win .nav,.app.phone .win .pg{overflow:visible}
+.dlg{position:fixed;top:14dvh;max-height:80dvh;overflow-y:auto}
+.sheet{position:fixed;top:auto!important;bottom:0;max-height:85dvh;overflow-y:auto;padding-bottom:calc(16px + env(safe-area-inset-bottom))}
+.sheet.in{animation:up .2s ease-out}
+.pop.in:not(.sheet),.dlg.in,.win.in,.lbox.in{animation:fade .12s ease-out}
+.drawer{position:fixed;border-radius:0;overflow-y:auto}.drawer.in{animation:in .2s ease-out}
+.pk .list{max-height:46dvh;overflow-y:auto}
+.bar{padding-bottom:calc(12px + env(safe-area-inset-bottom))}
+.tdr .term{height:var(--term-h,170px);min-height:0;overflow-y:auto}
+.pane .scroll:has(>.tdr){padding:0}.pane .scroll:has(>.tdr){overflow:hidden}.pane .scroll>.tdr{height:100%;display:flex;flex-direction:column}.pane .scroll>.tdr .term{flex:1}
+@keyframes up{from{transform:translateY(24px);opacity:0}}
+@keyframes in{from{transform:translateX(-24px);opacity:0}}
+@keyframes fade{from{opacity:0}}
+/* a task's status icon (SHEP-321; Working in the app's yellow, Needs you red with its dot, SHEP-351, tasks/client.tsx StatusIcon): the ring filled by the share done, the time left short
+   under it, centred on the icon without widening its column (a wider time overflows evenly); one-line rows: beside it */
+.tring{display:inline-flex;flex-direction:column;align-items:center;flex:none;width:var(--ic);color:var(--amber)}
+.tring.t-ask{color:var(--red)}.tring.t-red{color:var(--red)}.tring.t-ready{color:var(--green)}.tring.t-mute{color:var(--muted)}
+.tring .mk{fill:currentColor;stroke:var(--canvas);stroke-width:1.5;paint-order:stroke}
+.tring .tn{opacity:.2}.tring .tk{stroke:var(--canvas);stroke-width:1.75}
+.tring .tl{margin-top:calc((var(--uil) - var(--ic))/2);font-size:calc(var(--sec) - 2px);line-height:var(--secl);font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tring.tside{flex-direction:row;width:auto;gap:4px}.tring.tside .tl{margin-top:0}
+.card .t.tw{display:flex;align-items:center;gap:8px}
+/* the Working ring: the whole icon turns about its centre; reduced motion: a slow, calm pulse instead */
+.i.turn{animation:turn 1s linear infinite}
+@keyframes turn{to{transform:rotate(1turn)}}
+@keyframes calm{50%{opacity:.45}}
+/* the working sign at a chat's end (SHEP-313, SHEP-343, SHEP-357): an agent bubble sized to three dots like a one-line
+   message (the bubble's own 6px 14px padding round one 24px line), the dots centred both ways and their rise kept
+   inside that padding; the step beside it as quiet text, top-aligned with the bubble, wrapping onto up to three lines
+   (SHEP-421: an ellipsis only after the third), each new step fading in over the last; it comes in a beat after words land, so the bubble
+   seems to become them; reduced motion: the dots only brighten in turn, slowly, and it fades in without moving.
+   `.wsign .wbub` outranks styles.css's `.b{display:block}`, which had left the dots at the bubble's top edge */
+.wsign{display:flex;align-items:flex-start;gap:8px;max-width:min(82%,560px);min-width:0;margin-top:12px;color:var(--muted);font-size:14px;line-height:20px;transform-origin:left center;animation:wsin .24s ease-out .35s both}
+.pane .wsign{max-width:92%}
+/* SHEP-363: Stop on the working row (the box's round button is the voice call while it is empty), outside the sign's
+   grow-in. It sits at the row's right end, centred on the bubble's line (so a longer step never moves it), centred over the box's round button: the chat column and the box share their
+   edges (main chat and panel alike) and that button is the box bar's 6px padding in from the right */
+.wrow{display:flex;align-items:flex-start;gap:8px;justify-self:stretch;min-width:0;margin-top:12px}.wrow>.wsign{margin-top:0}
+.wrow>.wstop{flex:none;margin-top:calc((36px - var(--ib))/2);margin-left:auto;border-radius:50%;margin-right:calc(6px + (var(--send) - var(--ib))/2);animation:fade .24s ease-out .35s both}
+.wsign .wbub{display:flex;align-items:center;justify-content:center;flex:none;max-width:none;padding:6px 14px;line-height:24px}
+.wdots{display:flex;align-items:center;gap:5px;height:24px;color:var(--sub)}
+.wdots i{flex:none;width:7px;height:7px;border-radius:50%;background:currentColor;animation:rise 1.2s ease-in-out infinite}
+.wdots i:nth-child(2){animation-delay:.15s}.wdots i:nth-child(3){animation-delay:.3s}
+.wstep{min-width:0;padding-top:8px;overflow:hidden;overflow-wrap:anywhere;text-wrap:pretty;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;animation:fade .2s ease-out both}
+/* a quiet line under the last message while only background work of its own runs: no motion, nothing to press */
+.bgnote{margin:8px 0 0;max-width:min(82%,560px);color:var(--muted);font-size:14px;line-height:20px;text-wrap:pretty}
+@keyframes wsin{from{opacity:0;transform:scale(.85)}}
+@keyframes rise{0%,60%,100%{transform:none;opacity:.45}30%{transform:translateY(-3px);opacity:1}}
+@media(prefers-reduced-motion:reduce){.i.turn{animation:calm 2.4s ease-in-out infinite}.wsign{animation-name:fade}.wdots i{animation:calm 2.4s ease-in-out infinite}.wdots i:nth-child(2){animation-delay:.4s}.wdots i:nth-child(3){animation-delay:.8s}.sheet.in,.drawer.in,.pop.in,.dlg.in,.win.in,.lbox.in{animation:none}.tg i{transition:none}}
+
+textarea.cin{overflow-y:auto}
+.pane .scroll>.tdr .tw{flex:1;display:flex;flex-direction:column;min-height:0}
+/* the page shrinking for an on-screen keyboard (an unfolded foldable, a tablet) shrinks the terminal, down to a few rows,
+   rather than pushing its key row under the keyboard: the chat gives its room first */
+.col>.tdr{display:flex;flex-direction:column;min-height:0}.col>.tdr>.tw{display:flex;flex-direction:column;min-height:0}.col>.tdr .termbox{min-height:64px}.col>.tdr>.tbar{flex:none}
+.srch .list{max-height:56dvh;overflow-y:auto}
+
+/* attachments: square thumbnails in one row that scrolls sideways (the message box, what you sent), and the preview */
+.athr{display:flex;gap:8px;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-width:none}
+.athr::-webkit-scrollbar{display:none}
+.athr.box{padding:8px 8px 4px}
+.athr.mine{justify-self:end;margin-top:4px}
+.athr>[role="listitem"]{flex:none}
+.ath{position:relative;flex:none;width:var(--ath);height:var(--ath);border-radius:10px}
+.atb{display:block;width:100%;height:100%;border-radius:10px;overflow:hidden;background:var(--control);color:var(--fg)}
+.atb::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px var(--line2);pointer-events:none}
+.ath.bad .atb::after{box-shadow:inset 0 0 0 2px var(--red)}
+.atb img,.atb video{display:block;width:100%;height:100%;object-fit:cover;pointer-events:none}
+.ftl{display:grid;place-content:center;justify-items:center;gap:2px;width:100%;height:100%;padding:6px;text-align:center}
+.ftl b{font-size:13px;line-height:18px;font-weight:600}
+.ftl span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:11px;line-height:14px}
+.ast{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:2px;border-radius:inherit;background:rgb(0 0 0/.45);color:#fff;font-size:12px;line-height:16px;font-weight:500}
+.ast.bad{background:color-mix(in srgb,var(--canvas) 85%,transparent);color:var(--red)}
+.arm{position:absolute;top:0;right:0;display:grid;place-items:start end;width:max(28px,calc(var(--ath)/2));height:max(28px,calc(var(--ath)/2));padding:4px;border-radius:0 10px 0 8px}
+.arm>span{display:grid;place-items:center;width:calc(var(--ic) + 4px);height:calc(var(--ic) + 4px);border-radius:50%;background:rgb(0 0 0/.6);color:#fff;box-shadow:0 0 0 1px rgb(255 255 255/.35)}
+.arm .i{width:12px;height:12px;stroke-width:2}
+.arm:focus-visible{outline-offset:-2px}
+.lbox{position:fixed;inset:0;display:flex;flex-direction:column;background:rgb(0 0 0/.88);color:#fafafa;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.lbox:focus{outline:0}
+.lbar{display:flex;align-items:center;gap:4px;min-height:max(52px,var(--hd));padding:0 8px 0 16px;pointer-events:auto}
+.lbar .ib{color:#d4d4d4}.lbar .ib:hover{background:rgb(255 255 255/.1);color:#fafafa}
+.lbar .ib:focus-visible{outline-color:#fafafa}
+.lname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;line-height:20px;font-weight:500}
+.lbody{flex:1;min-height:0;display:grid;place-items:center;padding:0 16px 16px}
+.lbody>*{pointer-events:auto}
+.lbody img,.lbody video{max-width:100%;max-height:calc(100dvh - 68px - env(safe-area-inset-top) - env(safe-area-inset-bottom));object-fit:contain;border-radius:4px}
+.lfile{display:grid;justify-items:center;gap:8px;width:min(320px,100%);padding:24px;border-radius:16px;background:var(--overlay);color:var(--fg);text-align:center;box-shadow:inset 0 0 0 1px var(--line2)}
+.ftl.big{width:96px;height:96px;border-radius:12px;background:var(--control);color:var(--muted)}
+.ftl.big b{color:var(--fg)}
+.lfn{max-width:100%;overflow-wrap:anywhere;font-size:16px;line-height:24px;font-weight:600}
+.lsub{color:var(--muted);font-size:14px;line-height:20px}
+.lfile .btn{margin-top:8px}
+.lfile a.btn{color:inherit;text-decoration:none}
+
+/* SHEP-325: where a task works: its tag (a tap shows that repo's tasks), a repo's head in Everything's Tasks */
+.wtag{position:relative;display:inline-flex;align-items:center;gap:4px;max-width:100%;color:var(--muted);font-size:inherit;line-height:inherit;cursor:pointer;vertical-align:top}
+.wtag .i{flex:none;width:14px;height:14px}
+.wtag:hover{color:var(--fg)}
+@media (pointer:coarse){.wtag::after{content:"";position:absolute;inset:-8px -4px}}
+.status .wtag{color:var(--muted)}
+.card .s .wtag{color:inherit}
+/* SHEP-348: a row's repo line (a branch icon for its own branch, its pull request and one mark for its checks; a tap
+   opens the task at its strip), and the strip under a task's title */
+.rline{position:relative;display:flex;align-items:center;gap:4px;min-width:0;cursor:pointer}
+.rline .i{flex:none;width:calc(var(--secl) - 4px);height:calc(var(--secl) - 4px)}
+.rline .rn{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.rline .pn{flex:none;font-variant-numeric:tabular-nums}
+.rline:hover{color:var(--fg)}
+@media (pointer:coarse){.rline::after{content:"";position:absolute;inset:-4px -4px -8px}}
+.gstrip{justify-self:stretch;display:grid;gap:6px;margin:0 0 8px;padding:10px 12px;border-radius:12px;background:var(--raised);color:var(--sub);font-size:var(--sec);line-height:var(--secl)}
+.gstrip.jump{box-shadow:0 0 0 2px var(--fg)}
+.gstrip .gl{display:flex;align-items:center;gap:6px;min-width:0}
+.gstrip .i{flex:none;width:16px;height:16px}
+.gstrip .gl>.i:first-child{color:var(--muted)}
+.gstrip .tr{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gstrip .gb{user-select:text}
+.gstrip .mu{flex:none;color:var(--muted)}.gstrip .tr.mu{flex:initial}
+.gstrip .pn{flex:none;font-variant-numeric:tabular-nums}
+.gstrip .gh{position:relative;display:inline-flex;text-decoration:none;align-items:center;gap:4px;flex:none;margin-left:auto;color:var(--muted)}
+.gstrip .gh:hover{color:var(--fg)}
+@media (pointer:coarse){.gstrip .gh::after{content:"";position:absolute;inset:-12px -8px}}
+.rhead{display:flex;align-items:center;gap:8px;padding:0 0 8px 8px}
+.rhead>.i{flex:none;color:var(--muted)}
+.rhead .n{flex:1;min-width:0}.rhead .l1{font-weight:600}
+.rhead .btn{flex:none}
+.asked{display:block;margin:-4px 8px 8px;font-size:var(--sec);line-height:var(--secl);text-align:left}
+/* the Tasks filter (SHEP-331): a multi-select menu that scrolls inside the screen, its ticks, the dot on its button,
+   the chips of what is on */
+/* a menu's group (MenuGroup): its quiet name 8 px under the hairline before it, 4 px over its rows; the filter menus'
+   one rhythm (the Tasks panel's and each machine's in the list) */
+.mg{display:grid;grid-template-columns:minmax(0,1fr)}.mg+.mg::before{content:"";height:1px;margin:4px 8px;background:var(--line)}
+.pop .mg .cap{padding:8px 8px 4px}.pop .mg:first-child>.cap{padding-top:4px}
+/* the Tasks filter: as wide as its rows (kept inside its panel by the popover), its body scrolling with no system bar,
+   fading at an edge with more; Clear on a hairline at its foot */
+.pop:not(.sheet):has(>.tfm){display:flex;flex-direction:column;width:max-content;max-width:280px;max-height:640px;min-width:min(240px,100%);overflow:hidden}
+.sheet:has(>.tfm){display:flex;flex-direction:column;overflow:hidden}
+.tfm{display:flex;flex-direction:column;min-height:0;flex:1 1 auto}
+.tfb{min-height:0;flex:1 1 auto;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;--fu:0px;--fd:0px;-webkit-mask-image:linear-gradient(to bottom,transparent,#000 var(--fu),#000 calc(100% - var(--fd)),transparent);mask-image:linear-gradient(to bottom,transparent,#000 var(--fu),#000 calc(100% - var(--fd)),transparent)}
+.tfb::-webkit-scrollbar{display:none}.tfb[data-up]{--fu:24px}.tfb[data-down]{--fd:40px}
+.tff{flex:none;display:grid}.tff::before{content:"";height:1px;margin:4px 8px;background:var(--line)}
+.tfm .row .n:has(>.tft){display:flex;align-items:baseline;gap:8px}
+.tft{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.tfw{flex:none;max-width:45%;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--muted);font-size:var(--sec);line-height:var(--secl)}
+.tfq{width:auto;margin:0 4px 4px;height:var(--btns)}
+.tfnone{padding:6px 8px;color:var(--muted);font-size:var(--sec);line-height:var(--secl)}
+.cbx{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:4px;box-shadow:inset 0 0 0 1px var(--line2);flex:none}
+.cbx.on{background:var(--fg);color:var(--canvas);box-shadow:none}.cbx .i{width:12px;height:12px;stroke-width:2;color:inherit!important}
+.app.tap .cbx{width:20px;height:20px;border-radius:5px}.app.tap .cbx .i{width:14px;height:14px}
+.ib .fdot{position:absolute;top:4px;right:4px;width:6px;height:6px;border-radius:3px;background:var(--fg);box-shadow:0 0 0 2px var(--canvas)}
+.fchips.tfc{padding:0 8px 8px}.fchips.tfc .fchip{max-width:100%}.tfl{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* touch (SHEP-317): what needs more than a token to give a finger its 44 px */
+@media(pointer:coarse){a.btn{position:relative}a.btn::before{content:"";position:absolute;left:50%;top:50%;width:max(100%,var(--hit));height:max(100%,var(--hit));transform:translate(-50%,-50%)}}
+.app.tap .emo{gap:0}.app.tap .emo button{min-width:var(--hit)}
+.app.tap :not(.msgs)>:is(.fold,.ref){min-height:var(--row)}.app.tap .ref{margin-top:0}
+/* Text gets the room there is (SHEP-356): a name or title wraps to a second line before it is cut, and is cut only where
+   that second line ends too. Where it is still cut, a tap opens the thing that shows it whole. A space's name in the list
+   stays one line, cut with an ellipsis like a machine's (its ⋯ menu shows it whole). */
+.row.tk .l1,.row.tk .l2:not(.rline),.tile>.l1,.banner .n:not(button),.hd .ttl>.t1:only-child{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere}
+.row.tk .l2.alw{color:var(--fg)}
+.banner{padding-block:4px}.hd .ttl>.t1:only-child{line-height:20px}
+/* The chat's one rhythm and one left edge (SHEP-383). Rows (a turn's "Ran a command", a task's line, a settled card's
+   "Done and merged", news, messages between agents) share one icon column (16 px at the chat's edge) and one text
+   column 8 px after it, and 4 px of air above and below inside the row. Between any two things that differ (a bubble
+   and a row, a card and a bubble, one side and the other) there is 12 px; rows in a run sit 12 px apart text to text;
+   the last thing ends 12 px above the message box. On touch a row keeps its 44 px target as an invisible hit area, so
+   it no longer pushes its neighbours away. */
+.msgs{padding-bottom:12px}
+.msgs{position:relative}.msgs>.mend{position:absolute;bottom:0}
+.msgs>:is(.fold,.ref,.donerow){gap:8px;min-height:0;margin:0;padding-block:4px}
+.msgs>:is(.card,.wsign,.wrow){margin-top:0}
+.msgs>:not(.fold,.ref,.donerow,.time,.mend)+:is(.card,.wsign,.wrow),.msgs>.card+:not(.fold,.ref,.donerow,.time,.mend){margin-top:8px}
+.msgs>:not(.fold,.ref,.donerow,.time)+:is(.fold,.ref,.donerow),.msgs>:is(.fold,.ref,.donerow)+:not(.fold,.ref,.donerow,.time,.quietb,.files,.mend){margin-top:4px}
+.msgs>:is(.fold,.ref,.donerow):nth-last-child(2){margin-bottom:-4px}
+.msgs>.ref{max-width:100%}.msgs>.ref>.tring:not(.tside){width:16px}.msgs>.ref>.tmv>.tring:not(.tside){width:16px}.msgs>.ref>.tring.tside>.i,.msgs>.ref>.tmv>.tring.tside>.i{flex:none}.msgs>.ref>.tmv>.rt,.msgs>.ref>.rt{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.msgs>.ref>.tring>.i,.msgs>.ref>.tmv>.tring>.i{width:16px;height:16px}
+.msgs>.quietb,.msgs>.files{margin-inline-start:24px}
+/* on touch a row is itself 44 px tall (12 px of air above and below its words), not a 28 px row with an invisible pad:
+   packed 12 px apart, neighbouring pads split the space between them and each row kept only ~32 px for a finger. Touch
+   spacing is looser for it; desktop keeps the tight rhythm above */
+.app.tap .msgs>:is(.fold,.ref,.donerow){padding-block:12px}.app.tap .msgs>:is(.fold,.ref,.donerow):nth-last-child(2){margin-bottom:-12px}
+
+/* personal analytics (web/plugins/analytics) */
+.promise{margin:8px 0 4px;padding:8px 12px;border-radius:8px;background:var(--raised);color:var(--sub);font-size:var(--sec);line-height:var(--secl);font-weight:500}
+.stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(9rem,1fr));gap:8px;margin:12px 0 0}
+.stat{display:grid;gap:2px;min-width:0;padding:12px;border-radius:12px;box-shadow:inset 0 0 0 1px var(--line2)}
+.stat dt{color:var(--muted);font-size:var(--sec);line-height:var(--secl);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stat dd{margin:0;font-size:18px;line-height:24px;font-weight:600;font-variant-numeric:tabular-nums}
+.rawlog{display:grid;gap:0;margin:8px 0 0;padding:0;max-height:60vh;overflow:auto;font-size:var(--sec);line-height:var(--secl)}
+.rawlog li{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:0 12px;padding:6px 0;border-top:1px solid var(--line)}
+.rawlog time{color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums;grid-row:span 2}.rawlog span{color:var(--muted);overflow-wrap:anywhere}
+.anote{display:flex;align-items:center;gap:8px;margin:8px 8px 0;padding:4px 4px 4px 12px;border-radius:12px;background:var(--raised);font-size:14px;line-height:20px}
+.anote .n{flex:1;min-width:0}
+/* a `!` command you ran in the agent's shell (CommandRow): on your side, the command in monospace with how it went, what
+   it printed in a well under it that scrolls in place when long; the box in command mode types in monospace too */
+.cmdrow{justify-self:end;display:grid;gap:6px;width:fit-content;min-width:min(240px,92%);max-width:min(92%,640px);padding:8px 12px;border-radius:12px;background:var(--mine)}
+.cmdh{display:flex;align-items:flex-start;gap:8px}.cmdh .i{flex:none;margin-top:2px;color:var(--muted)}
+.cmdc{flex:1;min-width:0;font:13px/20px ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.cmds{flex:none;font-size:12px;line-height:20px;white-space:nowrap}
+.cmdo{margin:0;max-height:240px;overflow:auto;overscroll-behavior:contain;padding:8px 10px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line);color:var(--sub);font:12px/18px ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.cmdf{display:flex;justify-content:flex-end;gap:12px;font-size:var(--sec);line-height:var(--secl)}
+.cin.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.cmdchip.cant{color:var(--red)}.fchip kbd{color:var(--muted);font:12px/16px ui-monospace,SFMono-Regular,Menlo,monospace}
+.cmdrow+.cmdrow{margin-top:4px}
+/* SHEP-470: shortcuts. A key cap beside a row; none where a finger is the pointer (no keyboard to press it with) */
+.kcap{display:inline-flex;align-items:center;gap:3px;flex:none;color:var(--muted);font-size:12px;line-height:16px;white-space:nowrap}
+.kcap kbd{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 5px;border-radius:5px;background:var(--control);font:inherit;font-variant-numeric:tabular-nums}
+.kcap .then{padding:0 2px}
+.app.tap .kcap{display:none}
+.row .kcap{margin-left:4px}
+/* the palette: its box, then rows; the row the keys are on is lit */
+.pal .palq{position:relative}.pal .palq>.i{position:absolute;left:12px;top:calc((var(--field) - var(--ic))/2);color:var(--muted);pointer-events:none}
+.pal .palq .inp{padding-left:36px}
+.pal .row[aria-selected="true"]{background:var(--control);color:var(--fg)}
+.pal .row .v{margin-left:8px}
+/* the sheet: areas in two columns where there is room */
+.ksheet .kcols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:0 24px;max-height:58dvh;overflow-y:auto;align-content:start}
+.ksheet section{display:grid;align-content:start;min-width:0}
+.krow{display:flex;align-items:center;gap:8px;min-height:var(--row);padding:0 8px;color:var(--sub)}
+.krow .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.krow.off{opacity:.45}
+.app.tap .krow .kcap{display:inline-flex}
+/* Settings › Shortcuts: the keys are a button that listens */
+.kbtn{display:inline-flex;align-items:center;gap:6px;min-width:96px;height:var(--btn);padding:0 8px;border-radius:8px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line2);justify-content:flex-end}
+.kbtn.on{box-shadow:inset 0 0 0 2px var(--link)}
+.app.tap .kbtn .kcap{display:inline-flex}
+.ibgap{width:var(--ib);flex:none}
+.kset .srow{gap:8px}
+.kwarn{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:0 0 8px;padding:8px 12px;border-radius:12px;background:var(--raised);color:var(--sub);font-size:var(--sec);line-height:var(--secl)}
+.kwarn>.i{color:var(--amber)}.kwarn .n{flex:1;min-width:min(12rem,100%)}
+.pal button.row:hover:not([aria-selected="true"]){background:none}
+.dlg.wide:has(>.ksheet){width:min(760px,calc(100% - 32px))}
+/* Recaps: what happened while you were away, a quiet block of its own (never a bubble) */
+.msgs>.recap{justify-self:start;max-width:min(92%,640px);margin-block:8px;padding:10px 14px 12px;border-radius:14px;background:none;box-shadow:inset 0 0 0 1px var(--line2);color:var(--sub)}.recap .md{font-size:.9375em}.recap .rh{display:flex;align-items:center;gap:6px;margin-bottom:4px;color:var(--muted);font-size:12px;line-height:16px;font-weight:500}.recap .rh .qm{font-variant-numeric:tabular-nums}.recap .rh .qm::before{content:"·";margin-inline-end:6px}

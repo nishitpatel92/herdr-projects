@@ -4,23 +4,23 @@
 // whichever answers first wins (the hook reads one answer, then the card closes everywhere). Another machine's agents
 // (the web served from a machine other than theirs) ask in that machine's data/chat-asks: read and answered through
 // herdr-core's link.
-import { watch, readdirSync, readFileSync, writeFileSync, renameSync, existsSync, statSync } from "node:fs";
+import { watch, readdirSync, readFileSync, writeFileSync, renameSync, existsSync, statSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DATA, appHome, writable } from "./paths.ts";
 import * as A from "../core/asks.js";
 import type { Hub } from "./hub.ts";
-import { note as noteUsage } from "./usage.ts";
 
-const { words, allow, deny, answers, annotationsOf, howAnswered, release, chatAbout, dismiss } = A as any;
+const { words, allow, deny, answers, annotationsOf, howAnswered, release, chatAbout, dismiss, stepWords } = A as any;
 const dir = () => join(appHome(), "data", "chat-asks");
 const ID = /^[\w.-]+$/;
 const MACHINE = /^[\w.-]+$/;
-// On another machine (its folder by its own home): each request still waiting, one line each ("req", its id, its JSON),
-// then how each id given has ended ("end", its id, the hook's or a card's words).
+// On another machine (its folder by its own home): each request still waiting, one line each ("req", its id, its JSON;
+// marked seen/<id>, so its hook knows a card shows it), then how each id given has ended ("end", its id, the hook's or a card's words).
 const THERE = 'd="${HERDR_APP_HOME:-$HOME/.config/herdr-app}/data/chat-asks"';
 const LIST = `${THERE}
+mkdir -p "$d/seen" 2>/dev/null
 for f in "$d"/req/*.json; do [ -f "$f" ] || continue; n=\${f##*/}; n=\${n%.json}; [ -f "$d/ans/$n.json" ] && continue
-  printf 'req\\t%s\\t' "$n"; tr '\\n\\t' '  ' < "$f"; echo; done
+  : > "$d/seen/$n" 2>/dev/null; printf 'req\\t%s\\t' "$n"; tr '\\n\\t' '  ' < "$f"; echo; done
 for n in "$@"; do [ -f "$d/end/$n" ] && printf 'end\\t%s\\t%s\\n' "$n" "$(head -n 1 "$d/end/$n")"; done; exit 0`;
 // An answer there, as answer() writes one here: how it went (end/<id>), then the answer (stdin) in place at once.
 const ANSWER = `${THERE}; mkdir -p "$d/ans" "$d/end"; [ -f "$d/req/$1.json" ] || exit 3
@@ -54,8 +54,6 @@ export class Asks {
     let how = known ?? "";
     if (!a.machine) try { how = readFileSync(join(dir(), "end", a.id), "utf8").trim(); } catch {}
     this.ends = [...this.ends, { id: a.id, terminal: a.terminal, title: a.words?.title ?? "", how: how || "No longer waiting", at: askAt(a.id), kind: a.words?.kind ?? "" }].slice(-200);
-    // Usage insights (service/usage.ts): how long it waited, and whether it was answered in the agent's terminal
-    noteUsage("ask", { type: a.words?.kind || undefined, ms: Math.max(0, Date.now() - askAt(a.id) + 999), ...(/terminal/i.test(how) ? { from: "terminal" } : {}) });
     try { writeFileSync(`${ENDS}.tmp`, JSON.stringify(this.ends)); renameSync(`${ENDS}.tmp`, ENDS); } catch {}
   }
 
@@ -136,6 +134,8 @@ export class Asks {
       if (old) { next.set(id, old); continue; }
       try {
         const req = JSON.parse(readFileSync(join(dir(), "req", n), "utf8"));
+        // seen/<id>: a card shows it, so a Codex hook keeps waiting for its answer (else Codex asks in its terminal)
+        try { mkdirSync(join(dir(), "seen"), { recursive: true }); writeFileSync(writable(join(dir(), "seen", id)), ""); } catch {}
         next.set(id, { id, terminal: id.split(".")[0], at: statSync(join(dir(), "req", n)).mtimeMs, req, words: words(req) });
       } catch {}
     }
@@ -153,7 +153,7 @@ export class Asks {
   of(terminal: string) { return [...this.open.values()].filter((a) => a.terminal === terminal); }
 
   /** Answers it as the window's card would: a permission or plan allowed or declined, a question's pick. */
-  async answer(id: string, a: { choice?: number; choices?: number[]; note?: string; other?: string; answers?: string[]; terminal?: boolean; talk?: boolean; dismiss?: boolean }) {
+  async answer(id: string, a: { choice?: number; choices?: number[]; note?: string; other?: string; answers?: unknown[]; terminal?: boolean; talk?: boolean; dismiss?: boolean }) {
     const ask = this.open.get(id);
     if (!ask) throw new Error("That question was answered already.");
     const w = ask.words;
@@ -166,7 +166,7 @@ export class Asks {
     else if (a.talk && w.kind === "questions") out = chatAbout();
     else if (w.kind === "questions" && w.questions.length > 1) {
       // the multi-step card: each question's answer in order, all of them
-      const got = (a.answers ?? []).map((x) => String(x ?? "").trim());
+      const got = (a.answers ?? []).map((x, i) => stepWords(x, w.questions[i]?.options.map((o: any) => o.name)));
       if (got.length !== w.questions.length || got.some((x) => !x)) throw new Error("Answer every question first.");
       const map = Object.fromEntries(w.questions.map((q: any, i: number) => [q.text, got[i]]));
       out = answers(ask.req, map, annotationsOf(w, map, a.note));

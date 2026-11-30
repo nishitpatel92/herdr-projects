@@ -2,32 +2,42 @@
 // app read agents' logs with it. bin/sync-shared copies it into mods/chat/core/. Edit it here, never a copy.
 // Finding an agent's own session log and reading it as a conversation.
 // Claude Code: ~/.claude/sessions/<pid>.json names the session its process writes, so the
-// log is ~/.claude/projects/*/<sessionId>.jsonl. Codex keeps its rollout file open, so the
-// file is whatever rollout-*.jsonl its process (or a child) holds. Both are exact: no
+// log is ~/.claude/projects/*/<sessionId>.jsonl; a process run with its own CLAUDE_CONFIG_DIR (a profile, a dev
+// container's /app/claude: GitHub #1120) keeps both in that folder, read from the process's environment. Codex keeps its rollout file open, so the
+// file is whatever rollout-*.jsonl its process (or a child) holds, skipping the rollouts of its own
+// subagents (the approval reviewer, "guardian", and spawned helpers: their session_meta's source is
+// {"subagent":…}), which the same process also holds open (GitHub #1201). Both are exact: no
 // guessing by folder or time, so two agents in one folder never get mixed up.
 
 // Prints the log's path on the agent's machine, or nothing. Args: kind, pid. The processes under pid come
 // from one read of /proc, else one ps (macOS) (GitHub #1013: a pgrep per process read every process each
 // time).
 import { codexQuestions } from "./asks.js";
+import { modernNames } from "./legacy-names.js";
 
 export const FIND = `
 kind="$1"; pid="$2"
 procs() { if [ -r /proc/self/stat ]; then cat /proc/[0-9]*/stat 2>/dev/null | awk '{ p = $1; sub(/.*\\) /, ""); print p, $2 }'; else ps -axo pid=,ppid= 2>/dev/null; fi; }
+# The first open rollout that is not a subagent's: its first line (session_meta) names the source.
+main() { while IFS= read -r r; do head -n 1 "$r" 2>/dev/null | grep -q '"source":{"subagent"' || { echo "$r"; return; }; done; }
 kids() { procs | sort -n | awk -v r="$1" 'function walk(p,  c, m, j) { m = split(k[p], c, " "); for (j = 1; j <= m; j++) if (!(c[j] in s)) { s[c[j]] = 1; print c[j]; walk(c[j]) } } { k[$2] = k[$2] " " $1 } END { s[r] = 1; walk(r) }'; }
+# Claude Code's config folder of process $1 when it was given its own (CLAUDE_CONFIG_DIR), else nothing.
+cdir() { if [ -r "/proc/$1/environ" ]; then tr '\\000' '\\n' < "/proc/$1/environ" 2>/dev/null; elif [ ! -d /proc/self ]; then ps -wwE -o command= -p "$1" 2>/dev/null | tr ' ' '\\n'; fi | sed -n 's/^CLAUDE_CONFIG_DIR=//p' | head -n 1; }
 for p in "$pid" $(kids "$pid"); do
   if [ "$kind" = claude ]; then
-    j="$HOME/.claude/sessions/$p.json"
-    [ -f "$j" ] || continue
+    c="$HOME/.claude"
+    [ -f "$c/sessions/$p.json" ] || c=$(cdir "$p")
+    j="$c/sessions/$p.json"
+    [ -n "$c" ] && [ -f "$j" ] || continue
     id=$(sed -n 's/.*"sessionId":"\\([0-9a-fA-F-]*\\)".*/\\1/p' "$j")
     [ -n "$id" ] || continue
-    for f in "$HOME"/.claude/projects/*/"$id".jsonl; do [ -f "$f" ] && { echo "$f"; exit 0; }; done
+    for f in "$c"/projects/*/"$id".jsonl; do [ -f "$f" ] && { echo "$f"; exit 0; }; done
     echo "pending"; exit 0
   else
     if [ -d "/proc/$p/fd" ]; then
-      f=$(for d in /proc/$p/fd/*; do readlink "$d"; done 2>/dev/null | grep '/rollout-.*\\.jsonl$' | head -1)
+      f=$(for d in /proc/$p/fd/*; do readlink "$d"; done 2>/dev/null | grep '/rollout-.*\\.jsonl$' | main)
     else
-      f=$(lsof -p "$p" -Fn 2>/dev/null | sed -n 's/^n//p' | grep '/rollout-.*\\.jsonl$' | head -1)
+      f=$(lsof -p "$p" -Fn 2>/dev/null | sed -n 's/^n//p' | grep '/rollout-.*\\.jsonl$' | main)
     fi
     [ -n "$f" ] && { echo "$f"; exit 0; }
   fi
@@ -78,10 +88,14 @@ BEGIN { pos = base; first = base; msgs = 0 }
     # A helper (or job) launched to run on its own: its result came at once, it is not done yet.
     if (index(line, "Async agent launched") || index(line, "running in background")) ids = ids " ASYNC"
     # A shell or watcher left running in the background (or moved there mid-run): its task id.
-    if (match(line, /"(backgroundTaskId|taskId)":"[^"]+"/)) { m = substr(line, RSTART, RLENGTH); sub(/^"[A-Za-z]*":"/, "", m); sub(/"$/, "", m); ids = ids " TASK=" m }
+    # An agent launched to run on its own (#1101): its agentId, which its end note names by <task-id> alone.
+    if (match(line, /"(backgroundTaskId|taskId|agentId)":"[^"]+"/)) { m = substr(line, RSTART, RLENGTH); sub(/^"[A-Za-z]*":"/, "", m); sub(/"$/, "", m); ids = ids " TASK=" m }
     print off "\tR\t" ids
-    # An answer to a question, or words that declined a request: read whole (answers()).
+    # An answer to a question, or words that declined a request: read whole (answers()). Else what a send to
+    # another agent came back with (delivered, held, not delivered, or its command moved to the background): read whole
+    # too (delivery()).
     if (claude && length(line) <= 262144 && ((index(line, "\"answers\":{") && index(line, "\"questions\":[")) || index(line, "wrote in the chat instead: "))) print off "\tJ\t" line
+    else if (length(line) <= 65536 && (index(line, "elivered") || index(line, ": sent to ") || index(line, "moved to the background") || index(line, "\"is_error\":true") || (codex && (index(line, "\\\"accepted\\\":true") || match(line, /[Ee]xit[_ ]code[^0-9]?[^0-9]?[^0-9]?[^0-9]?[1-9]/))))) print off "\tJ\t" line
     next
   }
   # The queue of messages typed while Claude Code works: what goes in (the words of the person)
@@ -97,10 +111,16 @@ BEGIN { pos = base; first = base; msgs = 0 }
     if (index(line, "\"type\":\"user\",\"message\"") || index(line, "\"type\":\"assistant\",\"uuid\"") || (index(line, "\"type\":\"attachment\",\"uuid\"") && index(line, "\"queued_command\""))) keep = 1
     # what a /fast run in place said (SHEP-181: the chat shows it runs on Fast at once)
     if (index(head, "\"subtype\":\"local_command\"") && index(line, "local-command-stdout")) keep = 1
+    # the recap Claude Code writes after you were away, and its heads-up notes: quiet rows in the chat
+    if (index(head, "\"type\":\"system\"") && (index(head, "\"subtype\":\"away_summary\"") || index(head, "\"subtype\":\"informational\""))) keep = 1
   } else if (index(head, "\"type\":\"response_item\"")) {
     if (index(head, "\"type\":\"message\"") || index(head, "_call\"")) keep = 1
   } else if (index(head, "\"type\":\"event_msg\"")) {
     if (index(head, "\"task_complete\"") || index(head, "\"turn_aborted\"") || index(head, "\"token_count\"") || index(head, "\"thread_settings_applied\"")) keep = 1
+    if (index(head, "\"item_completed\"") && index(line, "\"delivery\":\"async\"") && index(line, "\"questions\":[")) keep = 1
+    # a call to an MCP tool (MCP Apps: the place of its view in the chat)
+    if (index(head, "\"item_completed\"") && index(line, "\"type\":\"McpToolCall\"")) keep = 1
+    if (index(head, "\"type\":\"error\"") && (index(line, "access token could not be refreshed") || index(line, "codex mcp login"))) keep = 1
   } else if (index(head, "\"type\":\"turn_context\"")) {
     keep = 1
   }
@@ -113,6 +133,8 @@ BEGIN { pos = base; first = base; msgs = 0 }
   if (length(line) > big) {
     nm = ""
     if (match(line, /"name":"[^"]*"/)) nm = substr(line, RSTART + 8, RLENGTH - 9)
+    # its call id, so its result ends it (SHEP-430: else its step stayed open, the working line on it for good)
+    if (match(line, /"type":"tool_use","id":"[^"]*"/)) nm = nm "\037=" substr(line, RSTART + 24, RLENGTH - 25)
     # A call too big to send: its name and its small fields (what the working line says).
     n = split("file_path notebook_path description command pattern url query path activeForm", ks, " ")
     for (k = 1; k <= n; k++) if (match(line, "\"" ks[k] "\":\"[^\"]*")) nm = nm "\037" ks[k] "=" substr(line, RSTART + length(ks[k]) + 4, (RLENGTH - length(ks[k]) - 4 > 200) ? 200 : RLENGTH - length(ks[k]) - 4)
@@ -163,7 +185,8 @@ esac
 true`;
 
 
-const parse = (line) => { try { return JSON.parse(line); } catch { return null; } };
+// A log line written before 3.2.27 says herdr- where it now says shepherdr- (core/legacy-names.js).
+const parse = (line) => { try { return JSON.parse(modernNames(line)); } catch { return null; } };
 const time = (s) => Date.parse(s ?? "") || 0;
 
 // Text Claude Code puts in a user line that the person didn't type.
@@ -177,9 +200,10 @@ const CODEX_INJECTED = /^\s*(# AGENTS\.md instructions|<(environment_context|use
 //   the agent   <hc react="👀" to="first words of the person's message"/>   on a line of its own
 //               <hc no-reply/>   a reply that is only this shows nothing (<no-reply> too); on an Autopilot
 //               wake <hc no-reply why="Waiting on your Accept of TG-2"/> puts its why on the wake's line
-//   the agent   <hc suggest="yes, merge it"/>   last on its reply: the person's likely next message, shown as ghost
-//               text in the box (suggest on the agent item; only the newest reply's counts, none when it has none)
-// Task news Herdr sends an Assistant (herdr-task's news_pass) is one <herdr-news> tag per line:
+//   the agent   <hc suggest="yes, merge it"/>   up to three such lines last on its reply, best first: the replies the
+//               person would most likely send next, shown as bubbles above the box (suggests on the agent item, at most
+//               3; only the newest reply's count, none when it has none). An older agent's one line is one bubble.
+// Task news Herdr sends an Assistant (shepherdr-task's news_pass) is one <shepherdr-news> tag per line:
 // each is a news item of its own ({ kind: "news", ref, event, text }), shown as a slim line in
 // an Assistant's chat (mods/chat newsLines()); the tags themselves never show.
 // None of these lines show in the chat; the reactions show on the messages they name.
@@ -238,14 +262,14 @@ function reactionLines(t) {
 function replyOf(t) {
   const lines = String(t).split("\n");
   const a = tagOf(lines[0] ?? "");
-  if (a && "reply-to" in a) return { replyTo: a["reply-to"], text: lines.slice(1).join("\n").trim() };
+  if (a && "reply-to" in a) return { replyTo: a["reply-to"], ...(a.task ? { replyTask: a.task } : {}), text: lines.slice(1).join("\n").trim() };
   const m = /^((?:>[^\n]*\n)+)\n*([\s\S]+)$/.exec(String(t));
   if (m) return { quoted: m[1].split("\n").map((l) => l.replace(/^>\s?/, "")).join(" ").trim(), text: m[2].trim() };
   return null;
 }
 
 // Where a message has code, fenced (```) or inline (`…`): [[start, end]]. Herdr's own tags never start inside code: a
-// role template's or brief's examples there (assistant.md's <herdr-news> lines) are words, not tags (#589). A real
+// role template's or brief's examples there (assistant.md's <shepherdr-news> lines) are words, not tags (#589). A real
 // tag may hold code (a failed check's log): only where it starts counts.
 function codeRanges(t) {
   return [...String(t).matchAll(/```[\s\S]*?(?:```|$)|`[^`\n]*`/g)].map((m) => [m.index, m.index + m[0].length]);
@@ -257,53 +281,33 @@ const replaceOutsideCode = (t, re, by) => {
   return t.replace(re, (m, ...rest) => (inCode(code, rest.find((x) => typeof x === "number")) ? m : by));
 };
 
-// Task news in a message: [{ ref, event, text }], one per <herdr-news task=… event=…> tag.
-const unattr = (v) => String(v ?? "").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+// Task news in a message: [{ ref, event, text }], one per <shepherdr-news task=… event=…> tag.
+const unattr = (v) => String(v ?? "").replace(/&quot;/g, '"').replace(/&(?:apos|#39);/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 function newsOf(t) {
   const s = String(t), code = codeRanges(s);
-  return [...s.matchAll(/<herdr-news\b([^>]*)>([\s\S]*?)<\/herdr-news\s*>/g)].filter((m) => !inCode(code, m.index)).map(([, a, text]) => ({
+  return [...s.matchAll(/<shepherdr-news\b([^>]*)>([\s\S]*?)<\/shepherdr-news\s*>/g)].filter((m) => !inCode(code, m.index)).map(([, a, text]) => ({
     ref: unattr(/\btask="([^"]*)"/.exec(a)?.[1]), event: unattr(/\bevent="([^"]*)"/.exec(a)?.[1]), text: text.trim() })).filter((n) => n.ref && n.event);
 }
 
-// An Autopilot wake (herdr-task's <herdr-autopilot reason=…>): { reason }, else null. Its words never show; the chat
-// shows one quiet line for it (pilotLine()).
+// An Autopilot wake in an older log (3.1's shepherdr-task sent <shepherdr-autopilot reason=…>; 3.2 has no Autopilot):
+// { reason }, else null. Its words never show, and nothing shows in their place.
 // Only a message that is the wake itself (the CLI may wrap it as pasted): an Assistant's brief shows the tag as an example.
 function pilotOf(t) {
-  const m = /^<herdr-autopilot\b([^>]*)>/.exec(String(t).replace(/<\/?pasted_content\b[^>]*>/g, "").trim());
+  const m = /^<shepherdr-autopilot\b([^>]*)>/.exec(String(t).replace(/<\/?pasted_content\b[^>]*>/g, "").trim());
   return m ? { reason: unattr(/\breason="([^"]*)"/.exec(m[1])?.[1] ?? "") } : null;
 }
 
+// Shepherdr's Recap ask (service/recap.ts): a message that is only a <shepherdr-recap> tag. It never shows; the reply it
+// gets is a recap item, not a message.
+const recapAsk = (t) => /^\s*<shepherdr-recap\b[^>]*>[\s\S]*<\/shepherdr-recap\s*>\s*$/.test(String(t).replace(/<\/?pasted_content\b[^>]*>/g, ""));
+
 // A message's words, with the task news it carries (news: shown as their own lines) and the Autopilot wake it is.
 function cleanUser(t) {
+  if (recapAsk(t)) return { text: "", recap: true };
   const news = newsOf(t), pilot = pilotOf(t);
   const u = cleanWords(t);
   const out = news.length ? { ...(u ?? { text: "" }), news } : u;
   return pilot ? { ...(out ?? { text: "" }), pilot } : out;
-}
-
-// Why Autopilot woke, in words: "on schedule", "Run now", "switched on", "HAT-4 is ready" (herdr-task's reasons).
-const EVENT_WORDS = { added: "was added", ready: "is ready", failed: "failed", "needs-you": "needs you", merged: "was merged", stalled: "stalled" };
-export function pilotWhy(reason) {
-  const r = String(reason ?? "").trim();
-  if (r === "schedule") return "on schedule";
-  if (r === "run now") return "Run now";
-  const ev = /^event:([\w-]+)\s+(.+)$/.exec(r);
-  if (ev) return `${ev[2]} ${EVENT_WORDS[ev[1]] ?? ev[1]}`;
-  return r || "on schedule";
-}
-
-// A wake's quiet line in the chat: "Autopilot woke · on schedule", then how it went once that shows in the log:
-// its why when it answered <hc no-reply why="…"/> (" · Waiting on your Accept of TG-2", SHEP-40), else " · nothing to
-// do" (a bare <hc no-reply/> without looking at anything), " · checked, nothing new" (it looked, then answered that),
-// nothing more while it works or once it said something (its words follow as its message).
-// item: { kind: "pilot", reason, steps, said, quiet, why }.
-export const PILOT_WHY_MAX = 160;
-export function pilotLine(item) {
-  const head = `Autopilot woke · ${pilotWhy(item?.reason)}`;
-  if (item?.said || !item?.quiet) return head;
-  const why = String(item.why ?? "").replace(/\s+/g, " ").trim();
-  if (why) return `${head} · ${why.length > PILOT_WHY_MAX ? why.slice(0, PILOT_WHY_MAX - 1).trimEnd() + "…" : why}`;
-  return `${head} · ${item.steps ? "checked, nothing new" : "nothing to do"}`;
 }
 
 function cleanWords(t) {
@@ -319,21 +323,21 @@ function cleanWords(t) {
   }
   if (INJECTED.test(t)) return null;
   t = t.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "").replace(/<\/?pasted_content\b[^>]*>\n?/g, "");
-  // Another Assistant's message (herdr-task tell-assistant): <herdr-assistant from="mac/t13" machine="mac"
-  // space="Home" can-reply="no">text</herdr-assistant>, the whole message (the CLI may wrap it as pasted).
-  const peer = /^\s*<herdr-assistant\b([^>]*)>([\s\S]*?)<\/herdr-assistant\s*>\s*$/.exec(t);
+  // Another Assistant's message (shepherdr-task tell-assistant): <shepherdr-assistant from="mac/t13" machine="mac"
+  // space="Home" can-reply="no">text</shepherdr-assistant>, the whole message (the CLI may wrap it as pasted).
+  const peer = /^\s*<shepherdr-assistant\b([^>]*)>([\s\S]*?)<\/shepherdr-assistant\s*>\s*$/.exec(t);
   if (peer) {
     const at = (k) => unattr(new RegExp(`\\b${k}="([^"]*)"`).exec(peer[1])?.[1] ?? "");
     const from = at("from");
-    if (from) return { text: peer[2].replace(/&lt;\/herdr-assistant/g, "</herdr-assistant").trim(), from,
+    if (from) return { text: peer[2].replace(/&lt;\/shepherdr-assistant/g, "</shepherdr-assistant").trim(), from,
       assistant: { machine: at("machine"), space: at("space"), reply: at("can-reply") === "yes" } };
   }
   // Task mentions (#4) come with a tag line each for the agent; the chat shows the "#4".
   t = replaceOutsideCode(t, /<hc task="[^"]*"[^>]*>[\s\S]*?<\/hc>\n?/g, "");
-  // Herdr's own tags for the agent (<herdr-news>, <herdr-github>, ...), wherever they are in a
+  // Herdr's own tags for the agent (<shepherdr-news>, <shepherdr-github>, ...), wherever they are in a
   // message: never shown, the words typed around them are. Not in code: a template's examples stay.
-  t = replaceOutsideCode(t, /<(herdr-[\w-]+)\b[^>]*>[\s\S]*?<\/\1\s*>\n?/g, "");
-  t = replaceOutsideCode(t, /<herdr-[\w-]+\b[^>]*\/>\n?/g, "").trim();
+  t = replaceOutsideCode(t, /<(shepherdr-[\w-]+)\b[^>]*>[\s\S]*?<\/\1\s*>\n?/g, "");
+  t = replaceOutsideCode(t, /<shepherdr-[\w-]+\b[^>]*\/>\n?/g, "").trim();
   if (!t) return null;
   // Herdr's own wrapper (other attributes may follow from=, e.g. reach="…").
   const hc = /^<hc\b([^>]*)>([\s\S]*?)<\/hc>$/.exec(t);
@@ -349,7 +353,7 @@ function cleanWords(t) {
   // A quote (a reply from the chat) ends where the typed text starts: the CLI may have joined them.
   t = t.replace(/^(>.*)\n(?!>|\n)/gm, "$1\n\n");
   const reply = replyOf(t);
-  if (reply?.replyTo !== undefined) return { text: reply.text, replyTo: reply.replyTo };
+  if (reply?.replyTo !== undefined) return { text: reply.text, replyTo: reply.replyTo, ...(reply.replyTask ? { replyTask: reply.replyTask } : {}) };
   if (reply?.quoted) return { text: t, quoted: reply.quoted, rest: reply.text };
   return t ? { text: t } : null;
 }
@@ -366,7 +370,7 @@ function claudeUser(c) {
   const reactions = parts.flatMap((p) => p.reactions ?? []), news = parts.flatMap((p) => p.news ?? []);
   const pilot = parts.find((p) => p.pilot)?.pilot;
   return { text: parts.map((p) => p.text).filter(Boolean).join("\n\n"), from: parts[0].from, ...(parts[0].assistant ? { assistant: parts[0].assistant } : {}), images, reactions, news, ...(pilot ? { pilot } : {}),
-    replyTo: parts[0].replyTo, quoted: parts[0].quoted, rest: parts[0].rest };
+    replyTo: parts[0].replyTo, ...(parts[0].replyTask ? { replyTask: parts[0].replyTask } : {}), quoted: parts[0].quoted, rest: parts[0].rest };
 }
 
 // Claude Code may show the person a message it wrote mid-turn (before a call) as a short update in other words
@@ -392,13 +396,19 @@ const clip = (s, n = 90) => { s = String(s ?? "").replace(/\s+/g, " ").trim(); r
 const ARTIFACT = /\bherdr-artifact\b[^\n|;&]*\b(publish|update)\b/;
 
 // The messages a shell command sends other agents: [{ to, text, how }], how "hc" (`hc send [flags] <terminal>
-// <text>`, to a terminal) or "assistant" (`herdr-task tell-assistant <address or space> <text>`). Read with a small
-// shell lexer: quotes, escapes, `;` `&&` `||` `|` and new lines between commands, heredoc bodies skipped, and a text
-// given as "$VAR" taken from a VAR=… set earlier in the same command. A text it can't know is left out.
+// <text>`, to a terminal), "assistant" (`shepherdr-task tell-assistant <address or space> <text>`), "reply" (`shepherdr-task
+// reply <task> <text>`, the text piped in from a heredoc too) or "fix" (`shepherdr-task fix <task> [--reason <text>]`). Read
+// with a small shell lexer: quotes, escapes, `;` `&&` `||` `|` and new lines between commands, heredoc bodies skipped
+// (a shepherdr-task reply's taken as its text), and a text given as "$VAR" taken from a VAR=… set earlier in the same
+// command. A text it can't know is left out.
 const VALUED = new Set(["--if", "--timeout", "--on"]);
+// shepherdr-task's options that take a value (cli.py), before or after its command
+const TASK_VALUED = new Set(["--on", "--folder", "--space", "--agent", "--model", "--effort", "--reason", "--parent", "--argv", "--flags", "--reviewer"]);
+// what a fix asks when it gives no reason (shepherdr-task fix's own help)
+export const FIX_WORDS = "Fix what keeps its pull request from merging.";
 export function sendsOf(command) {
   const s = String(command ?? "");
-  if (!/\b(hc|herdr-task)\b/.test(s) || !/\b(send|tell-assistant)\b/.test(s)) return [];
+  if (!/\b(hc|shepherdr-task)\b/.test(s) || !/\b(send|tell-assistant|reply|fix)\b/.test(s)) return [];
   const cmds = [], vars = new Map();
   let words = [], w = null, i = 0, heredocs = [];
   // w: { text, var? (the word was only $NAME) }
@@ -413,13 +423,22 @@ export function sendsOf(command) {
       for (const tag of heredocs) {
         const close = new RegExp(`^\\t*${tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`, "m");
         const m = close.exec(s.slice(i));
+        // the body is what the command before it reads (a reply's text piped in)
+        const last = cmds[cmds.length - 1];
+        if (last && last.stdin === undefined) last.stdin = m ? s.slice(i, i + m.index).replace(/\n$/, "") : s.slice(i);
         i = m ? i + m.index + m[0].length + 1 : s.length;
       }
       heredocs = [];
       continue;
     }
     if (c === " " || c === "\t") { end(); i++; continue; }
-    if (c === ";" || c === "|" || (c === "&" && s[i - 1] !== ">" && s[i + 1] !== ">")) { done(); i += s[i + 1] === c ? 2 : 1; continue; }
+    if (c === ";" || c === "|" || (c === "&" && s[i - 1] !== ">" && s[i + 1] !== ">")) {
+      // `cmd &` only starts it: what it may send later isn't sent by this call
+      const alone = c === "&" && s[i + 1] !== "&";
+      done();
+      if (alone && cmds.length) cmds[cmds.length - 1].bg = true;
+      i += s[i + 1] === c ? 2 : 1; continue;
+    }
     if (c === "#" && !w) { while (i < s.length && s[i] !== "\n") i++; continue; }
     if (c === "<" && s[i + 1] === "<" && s[i + 2] !== "<") {
       end();
@@ -445,9 +464,27 @@ export function sendsOf(command) {
   }
   done();
   const out = [];
+  // the shell's blocks open around a command: a send in a loop's or an if's body, or a function's, may never run
+  // (a watcher that replies once a device turns up), so it is no message this call sent. A condition (`if hc send …`)
+  // runs, outside any body.
+  const blocks = [];
   for (const cmd of cmds) {
-    // NAME=value words before a command (or alone) set a variable for what follows
     let k = 0;
+    let body = blocks.includes("body");
+    for (;;) {
+      const w0 = cmd[k]?.text;
+      if (w0 === "if" || w0 === "while" || w0 === "until" || w0 === "for" || w0 === "select") { blocks.push("head"); k++; }
+      else if (w0 === "case") { blocks.push("body"); body = true; k++; }
+      else if (w0 === "then" || w0 === "do" || w0 === "else" || w0 === "elif") { if (blocks.length) blocks[blocks.length - 1] = "body"; body = true; k++; }
+      else if (w0 === "fi" || w0 === "done" || w0 === "esac") { blocks.pop(); k++; body = blocks.includes("body"); }
+      else if (w0 === "function" || /^[A-Za-z_][\w-]*\(\)$/.test(w0 ?? "")) { blocks.push("fn"); body = true; k = cmd.length; }
+      else if (w0 === "}" && blocks[blocks.length - 1] === "fn") { blocks.pop(); k++; body = blocks.includes("body") || blocks.includes("fn"); }
+      else if (w0 === "{" || w0 === "!") k++;
+      else break;
+    }
+    if (blocks.includes("fn")) body = true;
+    if (body || cmd.bg) continue;
+    // NAME=value words before a command (or alone) set a variable for what follows
     while (k < cmd.length && /^[A-Za-z_]\w*=/.test(cmd[k].text)) {
       const eq = cmd[k].text.indexOf("=");
       vars.set(cmd[k].text.slice(0, eq), cmd[k].text.slice(eq + 1));
@@ -460,7 +497,33 @@ export function sendsOf(command) {
     const prog = String(a[0] ?? "").split("/").pop();
     let rest = null, how = null;
     if (prog === "hc" && a[1] === "send") { rest = a.slice(2); how = "hc"; }
-    else if (prog === "herdr-task" && a.includes("tell-assistant")) { rest = a.slice(a.indexOf("tell-assistant") + 1); how = "assistant"; }
+    else if (prog === "shepherdr-task") {
+      // its command: the first word that isn't an option (or an option's value)
+      const opts = new Map(), pos = [];
+      for (let j = 1; j < a.length; j++) {
+        const x = a[j];
+        if (x === null) { pos.push(null); continue; }
+        if (/^\d*>/.test(x)) { if (!/^\d*>&?\S/.test(x)) j++; continue; }
+        if (x.startsWith("--")) {
+          const eq = x.indexOf("=");
+          if (eq > 0) opts.set(x.slice(0, eq), x.slice(eq + 1));
+          else if (TASK_VALUED.has(x)) opts.set(x, a[++j]);
+          else opts.set(x, true);
+          continue;
+        }
+        pos.push(x);
+      }
+      const [sub, to, words] = pos;
+      if (sub === "tell-assistant") { if (to && typeof words === "string" && words.trim()) out.push({ to, text: words.trim(), how: "assistant" }); }
+      else if (sub === "reply") {
+        const text = typeof words === "string" ? words : pos.length < 3 && typeof cmd.stdin === "string" ? cmd.stdin : null;
+        if (to && typeof text === "string" && text.trim()) out.push({ to, text: text.trim(), how: "reply" });
+      } else if (sub === "fix" && to && !opts.has("--withdraw")) {
+        const reason = opts.get("--reason");
+        if (reason !== null) out.push({ to, text: typeof reason === "string" && reason.trim() ? reason.trim() : FIX_WORDS, how: "fix" });
+      }
+      continue;
+    }
     if (!rest) continue;
     const args = [];
     for (let j = 0; j < rest.length; j++) {
@@ -475,6 +538,9 @@ export function sendsOf(command) {
   }
   return out;
 }
+
+// A Bash call's result when the command went on in the background instead of ending (past its timeout, or put there).
+const MOVED = /\bmoved to the background\b|^Command running in background with ID:/im;
 
 // One tool call in words: its kind (for the summary) and a line for the open row.
 // A command that only waits (hc wait, sleep): what it waits for, in words; else null. While
@@ -495,6 +561,12 @@ const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ""); } 
 
 // One tool call in words: its kind (for the summary), a line for the open row, and what it is
 // doing (for the working line: "Editing main.js", "Run the auth tests").
+// An MCP tool's name as Claude Code and Codex give it to the model, mcp__<server>__<tool> -> { server, tool }, or null.
+export function mcpTool(name) {
+  const m = /^mcp__(.+?)__(.+)$/.exec(String(name ?? ""));
+  return m ? { server: m[1], tool: m[2] } : null;
+}
+
 function claudeStep(name, input = {}) {
   switch (name) {
     case "Read": return { kind: "read", line: `Read ${short(input.file_path)}`, doing: `Reading ${base(input.file_path)}` };
@@ -572,19 +644,24 @@ function codexStep(name, args) {
 
 // The conversation in one log, built from LOG's records ({ off, kind, data }) in file order.
 // Items (ids come from byte offsets, so they stay the same when earlier pages are added):
-//   { kind: "user", id, text, from?, at, images, paths? }   { kind: "agent", id, text, at, suggest? }
+//   { kind: "user", id, text, from?, at, images, paths? }   { kind: "agent", id, text, at, suggests? }
 //   (images: how many were sent; paths: where the ones Claude Code read from files came from;
-//   replyTo: the start of the message it answers)
+//   replyTo: the start of the message it answers; replyTask: the task it answers, when it replies to a task)
 //   { kind: "mark", id }  (a message of only reactions: ends the turn, shows nothing)
 //   { kind: "news", id, at, ref, event, text }  (one line of task news Herdr told an Assistant)
-//   { kind: "sent", id, at, to, text, how }  (a message the agent sent another agent: sendsOf())
+//   { kind: "recap", id, at, text, own? }  (a short recap of what happened: Claude Code's own (own), or the reply to
+//   Shepherdr's Recap ask)   { kind: "heads", id, at, text }  (a heads-up note Claude Code wrote, not a message)
+//   { kind: "sent", id, at, to, text, how, call?, state?, why? }  (a message the agent sent another agent: sendsOf();
+//   call: the call that sent it; state: delivered | waiting | failed once its result says, why: in words)
 //   a user item's from: who sent it (another agent's address); assistant: { machine, space, reply } when it is
-//   another Assistant's (<herdr-assistant>)
-//   { kind: "pilot", id, at, reason, steps, said, quiet }  (an Autopilot wake, its quiet line: pilotLine())
+//   another Assistant's (<shepherdr-assistant>)
+//   { kind: "pilot", id, at, reason, steps, said, quiet }  (an older log's Autopilot wake: shown nowhere)
 //   { kind: "tools", id, steps: [{ id, kind, line, out? }] }  (calls in a row, between texts;
 //                                             out: where the call's result line is)
 //   { kind: "ask", id, text, questions?, closed? }  (the agent's own question tool, Codex's with its questions; closed once its dialog
 //                                          is gone: "answered" | "dismissed")   { kind: "error", id, text }
+//   { kind: "command", id, at, text, state, out? }  (a `!` command the person ran in the agent's shell: running | done |
+//                                          failed, out: what it printed, its end kept when long)
 // `doing` is what it does right now (the last call not answered yet), for the status line.
 // `meta` is what the agent runs on, from its newest lines: { model, effort, speed, used, window }
 // (used: tokens in its context window now; window: that window's size when the log says it;
@@ -601,8 +678,42 @@ export function claudeSwitch(text) {
   }
   m = /^(?:Set effort level to|Effort level set to) (\w+)/.exec(t);
   if (m) return { effort: m[1] };
-  m = /^Fast mode (ON|OFF)\b/.exec(t);
-  if (m) return { speed: m[1] === "ON" ? "fast" : "standard" };
+  m = /^(?:↯\s*)?Fast mode (ON|OFF)\b/.exec(t);
+  if (m) {
+    const model = /model set to (.+?)(?:\s+·|$)/i.exec(t)?.[1];
+    return { speed: m[1] === "ON" ? "fast" : "standard", ...(model ? claudeSwitch("Set model to " + model) : {}) };
+  }
+  return null;
+}
+
+// A `!` command the person ran in the agent's own shell (Claude Code's bash mode, Codex's `!`), from a user line's
+// text. Claude Code logs it as two lines: <bash-input>cmd</bash-input>, then <bash-stdout>…</bash-stdout><bash-stderr>…
+// </bash-stderr> (all it printed goes to stdout when it ran fine, to stderr when it failed; both empty: it failed
+// silently; "(Bash completed with no output)": fine, nothing printed). Codex logs one: <user_shell_command><command>…
+// </command><result>Exit code: N … Output: …</result></user_shell_command>.
+// -> { cmd } (it started), { out, state } (what it printed: done | failed), { cmd, out, state } (both), or null.
+const CMD_OUT = 8000;
+const cmdOut = (s) => {
+  const t = String(s ?? "").replace(/\s+$/, "");
+  return t.length > CMD_OUT ? `…${t.slice(-CMD_OUT)}` : t;
+};
+export function shellRun(text) {
+  const t = String(text ?? "");
+  let m = /^\s*<bash-input>([\s\S]*)<\/bash-input>\s*$/.exec(t);
+  if (m) return m[1].trim() ? { cmd: m[1].trim() } : null;
+  m = /^\s*<bash-stdout>([\s\S]*?)<\/bash-stdout>\s*<bash-stderr>([\s\S]*?)<\/bash-stderr>\s*$/.exec(t);
+  if (m) {
+    const stdout = m[1].trim() === "(Bash completed with no output)" ? "" : m[1];
+    const ok = Boolean(m[1].trim());
+    return { out: cmdOut(ok ? stdout || m[2] : m[2]), state: ok ? "done" : "failed" };
+  }
+  m = /^\s*<user_shell_command>\s*<command>([\s\S]*?)<\/command>\s*(?:<result>([\s\S]*?)<\/result>)?\s*<\/user_shell_command>\s*$/.exec(t);
+  if (m && m[1].trim()) {
+    const r = m[2] ?? "";
+    const code = /^\s*Exit code:\s*(-?\d+)/m.exec(r);
+    const out = /^Output:\n?([\s\S]*)$/m.exec(r);
+    return { cmd: m[1].trim(), out: cmdOut(out ? out[1] : r.trim()), state: code && code[1] === "0" ? "done" : "failed" };
+  }
   return null;
 }
 
@@ -610,7 +721,7 @@ export class Conversation {
   constructor(kind) {
     this.kind = kind;
     this.items = [];
-    // The Autopilot wake whose turn runs now (its line fills in as it goes: pilotLine()).
+    // The Autopilot wake (an older log's) whose turn runs now.
     this.pilot = null;
     this.replies = new Map();
     this.calls = new Map();
@@ -619,7 +730,7 @@ export class Conversation {
     this.meta = {};
     // Reactions by message id: [{ emoji, by: "you" | "agent" }].
     this.reactions = new Map();
-    // The suggested next message the agent's words so far ended with (agentText), until the reply takes it.
+    // The suggested replies (a list) the agent's words so far ended with (agentText), until the reply takes it.
     this.suggestion = null;
     // Calls that only wait, while open (`waiting`: the newest open call is one); and the jobs
     // the agent left running in the background, until their end is logged: { id (its call),
@@ -632,7 +743,13 @@ export class Conversation {
     // Claude Code's own helpers (Agent/Task calls) by call id: { desc, done }. One launched to
     // run on its own is done when its task-notification comes.
     this.helpers = new Map();
+    // The messages each call sent other agents (sent()), by its id, until its result says whether they got there.
+    this.sentBy = new Map();
+    // the rows each such call made (not the ones it sent again), to take back when its command went on in the background
+    this.madeBy = new Map();
     this.questions = new Map();
+    this.asyncQuestions = new Map();
+    this.asyncQuestionCalls = new Map();
     // Claude Code's queue of what was typed while it works, in order: { id, raw, at, text?,
     // images? } (text only for the person's words; a job's end has a place too).
     this.queue = [];
@@ -643,14 +760,86 @@ export class Conversation {
     return item;
   }
 
+  // A call to an MCP tool (mcp__<server>__<tool>): a place for its view, should it have one (MCP Apps; the service
+  // finds the call shepherdr-mcp kept, service/mcp/records.js matchCall): { kind: "app", id, at, server, tool, input }.
+  mcpApp(name, input, off, at) {
+    const m = mcpTool(name);
+    if (m) this.push({ kind: "app", id: `mcp${off}`, at, server: m.server, tool: m.tool, input: input ?? {} });
+  }
+
+  // A `!` command the person ran (shellRun): its row ({ kind: "command", id, at, text, state, out? }), running until
+  // what it printed comes. A command whose end never came (cut from the log) shows as done once the chat moves on.
+  command(run, off, at) {
+    const open = this.items.findLast((x) => x.kind === "command" && x.state === "running");
+    if (run.cmd) {
+      if (open) open.state = "done";
+      this.push({ kind: "command", id: `k${off}`, at, text: run.cmd, state: run.state ?? "running", ...(run.state ? { out: run.out } : {}) });
+    } else if (open) {
+      open.state = run.state;
+      open.out = run.out;
+    }
+  }
+
   // The messages a command sent other agents (sendsOf), each its own item after the call's row:
   // { kind: "sent", id, at, to, text, how }.
-  sent(command, off, at) {
+  // call: the call that ran it; its step is the message's own row now (relay: the tools row leaves it out, not said
+  // twice), and its result says whether it was delivered (delivery()).
+  sent(command, off, at, call = null) {
+    const sends = sendsOf(command);
+    if (!sends.length) return;
+    const step = call ? this.calls.get(call) : null;
+    if (step) step.relay = true;
     // A send tried again (`|| hc send …`, or `--force` after a refusal) shows once: one already sent this turn.
     const turn = this.items.slice(this.items.findLastIndex((x) => x.kind === "user" || x.kind === "mark") + 1);
-    sendsOf(command).forEach((m, i) => {
-      if (!turn.some((x) => x.kind === "sent" && x.to === m.to && x.text === m.text)) turn.push(this.push({ kind: "sent", id: `s${off}:${i}`, at, ...m }) ?? m);
+    const by = (x) => {
+      if (!call) return;
+      x.call = call;
+      this.sentBy.set(call, [...(this.sentBy.get(call) ?? []), x]);
+      if (this.sentBy.size > 200) this.sentBy.delete(this.sentBy.keys().next().value);
+    };
+    sends.forEach((m, i) => {
+      const again = turn.find((x) => x.kind === "sent" && x.to === m.to && x.text === m.text);
+      if (again) { delete again.state; delete again.why; by(again); return; }
+      const x = turn[turn.push(this.push({ kind: "sent", id: `s${off}:${i}`, at, ...m })) - 1];
+      by(x);
+      if (call) {
+        this.madeBy.set(call, [...(this.madeBy.get(call) ?? []), x]);
+        if (this.madeBy.size > 200) this.madeBy.delete(this.madeBy.keys().next().value);
+      }
     });
+  }
+
+  // What the call that sent messages printed (its result's words; failed: it exited with an error): whether they
+  // were delivered. Herdr's words: tell-assistant's "Delivered to …" / "Not delivered yet, held for …" (the person is
+  // writing to it, or its agent stopped and it waits for the next) / "Not delivered to …: why"; reply's "…: sent to t3";
+  // hc send's error. A send whose call has no result yet has no state; one answered with none of these words is
+  // delivered (feed()).
+  delivery(call, words, failed) {
+    const mine = this.sentBy.get(call);
+    if (!mine?.length) return;
+    const t = String(words ?? "").replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").trim();
+    // The command went on in the background before it ended (Claude Code moves one past its timeout there): whether
+    // it sends anything is unknown, so its messages are no rows; the call shows as an ordinary command.
+    if (!failed && MOVED.test(t)) {
+      const gone = new Set(this.madeBy.get(call) ?? []);
+      for (let i = this.items.length - 1; i >= 0; i--) if (gone.has(this.items[i])) this.items.splice(i, 1);
+      this.madeBy.delete(call);
+      for (const x of mine) { delete x.state; delete x.why; delete x.call; }
+      this.sentBy.delete(call);
+      const step = this.calls.get(call) ?? this.items.flatMap((x) => (x.kind === "tools" ? x.steps : [])).find((x) => x.id === call);
+      if (step) delete step.relay;
+      return;
+    }
+    const no = /Not delivered to [^:\n]*: ?([^\n]*)/.exec(t);
+    let state = "delivered", why = "";
+    if (/Not delivered yet|\bheld for\b|\bkept for\b|"held":\s*true/.test(t)) {
+      state = "waiting";
+      why = /: (the person is writing[^\n.;]*|its agent[^\n.;]*|\S+ can't be reached from here)/.exec(t)?.[1] ?? "";
+    } else if (no || failed) {
+      state = "failed";
+      why = (no?.[1] ?? t.split("\n").map((l) => l.replace(/^(Error|error|shepherdr-task|hc):\s*/, "").trim()).find((l) => l && !/^Exit code/.test(l)) ?? "").replace(/\.$/, "");
+    }
+    for (const x of mine) { x.state = state; if (why) x.why = why.slice(0, 200); else delete x.why; }
   }
 
   // Tool calls in a row join the last item when it is a tools row.
@@ -691,13 +880,16 @@ export class Conversation {
 
   user(id, u) {
     this.waiting = false;
+    // the Recap ask: its turn's words are the recap (recapping); anything else said to it ends that
+    this.recapping = Boolean(u?.recap);
+    if (u?.recap) return;
     // taken from the queue: it shows as said now
     const q = u?.text ? this.queue.findIndex((x) => x.text === u.text) : -1;
     if (q >= 0) this.queue.splice(q, 1);
     for (const r of u?.reactions ?? []) this.react("you", r);
     // Task news: an item per line, at the moment Herdr told it.
     (u?.news ?? []).forEach((n, i) => this.push({ kind: "news", id: `${id}:n${i}`, at: u.at, ...n }));
-    // An Autopilot wake: its line, which what the Assistant then does fills in (pilotLine()); anything else said to it
+    // An Autopilot wake (an older log's): an item no chat shows; anything else said to it
     // ends that wake's watch.
     this.pilot = null;
     if (u?.pilot) {
@@ -714,7 +906,17 @@ export class Conversation {
       replyTo = u.quoted;
       text = u.rest;
     }
-    this.push({ kind: "user", id, text, replyTo, from: u.from, ...(u.assistant ? { assistant: u.assistant } : {}), at: u.at, images: u.images || 0 });
+    // Claude Code logged this very message already, taken in mid-turn (its queued_command), and logs it again when a
+    // stopped turn hands it back (or the other way round): it is one message, shown once. The same words again after
+    // the agent answered, or a while later, are a message of their own.
+    const li = this.items.findLastIndex((x) => x.kind === "user");
+    const prev = li >= 0 ? this.items[li] : null;
+    if (prev && prev.text === text && !prev.from && !u.from && (prev.images || 0) === (u.images || 0) && Math.abs((u.at ?? 0) - (prev.at ?? 0)) < 10 * 60_000
+      && !this.items.slice(li + 1).some((x) => x.kind === "agent" || x.kind === "ask" || x.kind === "user")) return;
+    // a new message from the person: no step of an earlier turn is still running (SHEP-430)
+    this.open.clear();
+    this.waits.clear();
+    this.push({ kind: "user", id, text, replyTo, ...(u.replyTask && replyTo === u.replyTo ? { replyTask: u.replyTask } : {}), from: u.from, ...(u.assistant ? { assistant: u.assistant } : {}), at: u.at, images: u.images || 0 });
     this.doing = null;
   }
 
@@ -760,12 +962,16 @@ export class Conversation {
   // A background job ended (by its call id or its task id): a shell, a watcher, a helper.
   ended(id, task) {
     if (id) { const h = this.helpers.get(id); if (h) h.done = true; }
+    // #1101: a background agent's end note may name it by its task id alone.
+    if (task) for (const h of this.helpers.values()) if (h.task === task) h.done = true;
     this.bg = this.bg.filter((j) => !(id && j.id === id) && !(task && j.task === task));
   }
 
   // Claude Code's note to the agent that a job ended (<task-notification>). A watcher's note of
   // one line it printed (no status) isn't an end.
   notified(text) {
+    // a job's end wakes it: a turn of its own, not the recap's
+    this.recapping = false;
     const id = /<tool-use-id>([^<]+)<\/tool-use-id>/.exec(text)?.[1];
     const task = /<task-id>([^<]+)<\/task-id>/.exec(text)?.[1];
     if (id || (task && /<status>/.test(text))) this.ended(id ?? null, /<status>/.test(text) ? task ?? null : null);
@@ -791,6 +997,8 @@ export class Conversation {
     }
     for (const b of l.message.content) {
       if (b?.type !== "tool_result") continue;
+      const words = typeof b.content === "string" ? b.content : Array.isArray(b.content) ? b.content.map((x) => x?.text ?? "").join("\n") : "";
+      this.delivery(String(b.tool_use_id ?? ""), words, b.is_error === true);
       // Its question got an answer: picked, written, or words from the chat (not dismissed).
       const q = this.questions.get(String(b.tool_use_id ?? ""));
       if (q) q.closed = "answered";
@@ -812,11 +1020,12 @@ export class Conversation {
     this.reactions.set(target.id, list);
   }
 
-  // The suggested next message a reply ends with: { suggest } for its item, else nothing. Taken once.
+  // The suggested replies a reply ends with: { suggests } for its item (at most 5, in order: one per option when it
+  // asks with options; the page shows at most 3 otherwise), else nothing. Taken once.
   takeSuggest() {
     const s = this.suggestion;
     this.suggestion = null;
-    return s ? { suggest: s } : {};
+    return s?.length ? { suggests: s.slice(0, 5) } : {};
   }
 
   // What the agent wrote, without its reaction and no-reply lines (those act instead).
@@ -830,7 +1039,11 @@ export class Conversation {
       // block it is just words.
       if (line.trim().startsWith("```")) fenced = !fenced;
       const sug = !fenced ? tagOf(line) : null;
-      if (sug && "suggest" in sug) { this.suggestion = unattr(sug.suggest).trim() || null; continue; }
+      if (sug && "suggest" in sug) {
+        const one = unattr(sug.suggest).replace(/\s+/g, " ").trim();
+        if (one && !(this.suggestion ??= []).includes(one)) this.suggestion.push(one);
+        continue;
+      }
       // A react tag also counts at the start of a paragraph, its words after it on the same line;
       // one that still doesn't read (a broken tag) never shows as text either, only what follows it.
       const t = /^\s*<hc\s/.test(line) ? tagAt(line) : null;
@@ -867,6 +1080,9 @@ export class Conversation {
           // A helper that answered (not one launched to run on its own) is done.
           const h = this.helpers.get(id);
           if (h && !async) h.done = true;
+          if (h && task) h.task = task;
+          // a send's call answered: delivered, unless its words (read whole next, delivery()) say otherwise
+          for (const x of this.sentBy.get(id) ?? []) if (!x.state) x.state = "delivered";
           this.done(id, r.off);
         }
         continue;
@@ -878,9 +1094,11 @@ export class Conversation {
       }
       if (r.kind === "T") {
         // A call too big to send whole: its name and small fields ("file_path=…").
-        const [name, ...fields] = r.data.split("\x1f");
+        const [name, ...all] = r.data.split("\x1f");
+        const callId = all.find((f) => f.startsWith("="))?.slice(1);
+        const fields = all.filter((f) => !f.startsWith("="));
         const input = Object.fromEntries(fields.map((f) => { const i = f.indexOf("="); let v = f.slice(i + 1); try { v = JSON.parse(`"${v.replace(/\\$/, "")}"`); } catch {} return [f.slice(0, i), v]; }));
-        if (name) this.step(`big${r.off}`, r.off, claudeStep(name, input) ?? { kind: "tool", line: `Used ${name}`, doing: "Working" });
+        if (name) this.step(callId || `big${r.off}`, r.off, claudeStep(name, input) ?? { kind: "tool", line: `Used ${name}`, doing: "Working" });
         continue;
       }
       const l = parse(r.data);
@@ -891,13 +1109,22 @@ export class Conversation {
 
   claude(l, off) {
     if (l.isSidechain) return;
+    // the CLI version that wrote it (Update <agent>: core/agent-update.js runningVersion)
+    if (typeof l.version === "string" && l.timestamp) this.meta = { ...this.meta, version: l.version, versionAt: time(l.timestamp) };
     // a /model, /effort or /fast run in place (SHEP-181): what it runs on from now, before its next turn says so
     const local = l.type === "user" && typeof l.message?.content === "string" ? l.message.content : l.type === "system" && l.subtype === "local_command" && typeof l.content === "string" ? l.content : null;
     if (local?.startsWith("<local-command-stdout>")) {
       const meta = claudeSwitch(local);
-      if (meta) this.meta = { ...this.meta, ...meta, at: time(l.timestamp) };
+      if (meta) this.meta = { ...this.meta, ...meta, at: time(l.timestamp), settingsAt: time(l.timestamp) };
     }
     if (l.type === "queue-operation") { this.queueOp(l, off); return; }
+    if (l.type === "system") {
+      // its own recap (written when you come back after a while) and its heads-up notes, without their settings hint
+      const text = typeof l.content === "string" ? l.content.replace(/\s*\(disable recaps in \/config\)\s*$/i, "").replace(/\s*·\s*turn off with .*$/i, "").trim() : "";
+      if (text && l.subtype === "away_summary") this.push({ kind: "recap", id: `r${off}`, text, at: time(l.timestamp), own: true });
+      else if (text && l.subtype === "informational") this.push({ kind: "heads", id: `h${off}`, text, at: time(l.timestamp) });
+      return;
+    }
     if (l.type === "user" && l.origin?.kind === "task-notification") {
       // A helper or a background job finished (Claude Code tells the agent so): it's done.
       const c = l.message?.content;
@@ -917,6 +1144,9 @@ export class Conversation {
         return;
       }
       if (l.isCompactSummary || l.isVisibleInTranscriptOnly) return;
+      // a `!` command the person ran in its shell (bash mode): its own row, with what it printed
+      const run = typeof l.message?.content === "string" ? shellRun(l.message.content) : null;
+      if (run) { this.command(run, off, time(l.timestamp)); return; }
       if (Array.isArray(l.message?.content) && l.message.content.some((b) => b?.type === "tool_result")) { this.answers(l, off); return; }
       if (l.origin?.kind && l.origin.kind !== "human") return;
       const u = claudeUser(l.message?.content);
@@ -952,10 +1182,12 @@ export class Conversation {
           if (prev && this.items[this.items.length - 1] === prev) {
             prev.text += "\n\n" + said;
             // the newest words' suggestion, if they end with one
-            delete prev.suggest;
-            Object.assign(prev, this.takeSuggest());
+            delete prev.suggests;
+            const sg = this.takeSuggest();
+            if (prev.kind !== "recap") Object.assign(prev, sg);
           } else {
-            const item = { kind: "agent", id: `a${off}`, text: said, at: time(l.timestamp), ...this.takeSuggest() };
+            const sg = this.takeSuggest();
+            const item = { kind: this.recapping ? "recap" : "agent", id: `a${off}`, text: said, at: time(l.timestamp), ...(this.recapping ? {} : sg) };
             this.replies.set(id, item);
             if (this.replies.size > 20) this.replies.delete(this.replies.keys().next().value);
             this.push(item);
@@ -977,32 +1209,85 @@ export class Conversation {
             if (st) st.at = time(l.timestamp) || Date.now();
             this.step(String(b.id), off, st, b.name === "Agent" || b.name === "Task" ? String(b.id) : null);
             if (b.name === "Bash" && ARTIFACT.test(String(b.input?.command ?? ""))) this.push({ kind: "artifact", id: `art${off}`, at: time(l.timestamp) });
-            if (b.name === "Bash") this.sent(String(b.input?.command ?? ""), off, time(l.timestamp));
+            this.mcpApp(String(b.name ?? ""), b.input, off, time(l.timestamp));
+            // a command run in the background only starts: a send in it is no message yet (it may never run)
+            if (b.name === "Bash" && !b.input?.run_in_background) this.sent(String(b.input?.command ?? ""), off, time(l.timestamp), String(b.id));
           }
         }
       }
     }
   }
 
+  closeAsyncQuestions(turn) {
+    for (const [id, q] of this.asyncQuestions) {
+      if (turn && q.turn && turn !== q.turn) continue;
+      q.closed = "dismissed";
+      this.asyncQuestions.delete(id);
+    }
+    this.asyncQuestionCalls.clear();
+  }
+
+  addAsyncQuestions(call, questions, turn, at) {
+    if (typeof call !== "string" || !Array.isArray(questions)) return;
+    for (const [i, q] of questions.entries()) {
+      if (typeof q?.title !== "string" || !q.title.trim()) continue;
+      const id = JSON.stringify(["request_user_input_async", call, i]);
+      if (this.asyncQuestions.has(id)) continue;
+      // The terminal shows at most 32 choices and omits labels longer than 512 bytes.
+      const choices = (Array.isArray(q.options) ? q.options.slice(0, 32) : [])
+        .filter((option) => typeof option === "string" && new TextEncoder().encode(option).length <= 512);
+      this.asyncQuestions.set(id, this.push({ kind: "async-ask", id, call, turn, text: q.title, choices, at }));
+    }
+  }
+
+  codexQuestionReplies(text) {
+    const match = /^<send_user_message_question_reply>\s*([\s\S]+?)\s*<\/send_user_message_question_reply>$/.exec(text);
+    if (!match) return null;
+    const value = parse(match[1]);
+    const replies = Array.isArray(value) ? value : [value];
+    if (!replies.length || !replies.every((r) => typeof r?.questionItemId === "string" && typeof r.question === "string" && typeof r.answer === "string")) return null;
+    return replies.map((r) => {
+      for (const [id, q] of this.asyncQuestions) {
+        if (id !== r.questionItemId && q.call !== r.questionItemId) continue;
+        q.closed = "answered";
+        this.asyncQuestions.delete(id);
+      }
+      return r.answer;
+    }).join("\n\n");
+  }
+
   codex(l, off) {
     const p = l.payload;
     if (!p || typeof p !== "object") return;
+    if (l.type === "session_meta" && typeof p.cli_version === "string") this.meta = { ...this.meta, version: p.cli_version, versionAt: time(l.timestamp ?? p.timestamp) };
     if (l.type === "response_item") {
       if (p.type === "message" && p.role === "user") {
         const items = Array.isArray(p.content) ? p.content : [];
+        // a `!` command the person ran in Codex's shell: its own row, with what it printed and its exit code
+        const run = items.length === 1 && typeof items[0]?.text === "string" ? shellRun(items[0].text) : null;
+        if (run?.cmd) { this.command(run, off, time(l.timestamp)); return; }
         const kinds = p.internal_chat_message_metadata_passthrough?.content_item_kinds;
         const words = items.map((it, i) => {
           if (it?.type !== "input_text" || typeof it.text !== "string") return "";
           if (Array.isArray(kinds) && kinds.length === items.length) return kinds[i] === "user.text" ? it.text.trim() : "";
           return CODEX_INJECTED.test(it.text) ? "" : it.text.trim();
         }).filter(Boolean).join("\n\n");
-        const u = words ? cleanUser(words) : null;
+        const replies = this.codexQuestionReplies(words);
+        if (replies === null && words) this.closeAsyncQuestions();
+        const u = replies === null ? (words ? cleanUser(words) : null) : { text: replies };
         if (u) this.user(`u${off}`, { ...u, at: time(l.timestamp) });
       } else if (p.type === "message" && p.role === "assistant") {
         const words = this.agentText((Array.isArray(p.content) ? p.content : []).filter((it) => it?.type === "output_text" && it.text?.trim()).map((it) => it.text.trim()).join("\n\n"));
-        if (words) this.push({ kind: "agent", id: `a${off}`, text: words, at: time(l.timestamp), ...this.takeSuggest() });
+        const sg = this.takeSuggest();
+        if (words) this.push({ kind: this.recapping ? "recap" : "agent", id: `a${off}`, text: words, at: time(l.timestamp), ...(this.recapping ? {} : sg) });
       } else if ((p.type === "function_call" || p.type === "custom_tool_call" || p.type === "local_shell_call") && p.name !== "wait" && p.name !== "sleep") {
         const cid = String(p.call_id ?? p.id ?? `c${off}`);
+        if (p.name === "request_user_input_async") {
+          // Legacy rollouts omit the completed item. The accepted function call has the same ID.
+          this.asyncQuestionCalls.set(cid, { questions: parse(p.arguments)?.questions,
+            turn: p.internal_chat_message_metadata_passthrough?.turn_id, at: time(l.timestamp) });
+          return;
+        }
         // Codex's own questions (Plan mode): answered in its terminal, shown here as asked.
         if (p.name === "request_user_input") {
           let a = p.arguments;
@@ -1020,20 +1305,51 @@ export class Conversation {
         if (st?.spawn) this.helpers.set(cid, { desc: st.spawn, done: false, untilTurn: true });
         this.step(cid, off, st, st?.spawn ? cid : null);
         if (ARTIFACT.test(JSON.stringify(p.arguments ?? p.input ?? p.action ?? ""))) this.push({ kind: "artifact", id: `art${off}`, at: time(l.timestamp) });
-        this.sent(codexCommand(p.arguments ?? p.input ?? p.action), off, time(l.timestamp));
+        this.sent(codexCommand(p.arguments ?? p.input ?? p.action), off, time(l.timestamp), cid);
+      } else if (p.type === "function_call_output" || p.type === "custom_tool_call_output") {
+        const asked = this.asyncQuestionCalls.get(p.call_id);
+        if (asked) {
+          this.asyncQuestionCalls.delete(p.call_id);
+          if (parse(p.output)?.accepted === true) this.addAsyncQuestions(p.call_id, asked.questions, asked.turn, asked.at);
+          return;
+        }
+        // what a send's call printed: whether it was delivered
+        const o = p.output;
+        const words = typeof o === "string" ? o : String(o?.output ?? o?.content ?? "");
+        let code = null;
+        try { code = JSON.parse(words)?.metadata?.exit_code ?? null; } catch {}
+        code ??= Number(/(?:Exit code|Process exited with code):? (\d+)/.exec(words)?.[1] ?? 0);
+        let out = words;
+        try { out = JSON.parse(words)?.output ?? words; } catch {}
+        this.delivery(String(p.call_id ?? ""), out, code !== 0);
       }
+    } else if (l.type === "event_msg" && p.type === "item_completed" && p.item?.type === "McpToolCall") {
+      // Codex's MCP call, whether the model called it or a script did (code mode: tools.mcp__<server>__<tool>())
+      this.mcpApp(`mcp__${p.item.server}__${p.item.tool}`, p.item.arguments, off, time(l.timestamp));
+    } else if (l.type === "event_msg" && p.type === "item_completed" && p.item?.type === "AgentMessage" && p.item.delivery === "async") {
+      this.asyncQuestionCalls.delete(p.item.id);
+      this.addAsyncQuestions(p.item.id, p.item.questions, p.turn_id, time(l.timestamp));
     } else if (p.type === "thread_settings_applied" && p.thread_settings) {
       // its settings as applied: at start, and on a /model or /fast in place (SHEP-181)
       const t = p.thread_settings;
+      const profile = t.active_permission_profile?.id;
+      const perm = profile === ":read-only" ? "read-only" : t.permission_profile?.type === "disabled" ? "full" :
+        profile === ":workspace" ? (t.approvals_reviewer === "auto_review" ? "approve" : "auto") : null;
       this.meta = { ...this.meta, model: t.model ?? this.meta.model, effort: t.reasoning_effort ?? this.meta.effort,
-        ...(t.service_tier !== undefined ? { speed: ["fast", "priority"].includes(t.service_tier) ? "fast" : "standard" } : {}), at: time(l.timestamp) };
+        ...(perm ? { perm } : {}),
+        ...(t.service_tier !== undefined ? { speed: t.service_tier === "ultrafast" ? "ultrafast" : ["fast", "priority"].includes(t.service_tier) ? "fast" : "standard" } : {}), at: time(l.timestamp), settingsAt: time(l.timestamp) };
     } else if (l.type === "turn_context") {
       this.meta = { ...this.meta, model: p.model ?? this.meta.model, effort: p.effort ?? p.reasoning_effort ?? this.meta.effort, at: time(l.timestamp) };
+    } else if (l.type === "event_msg" && p.type === "error" && typeof p.message === "string" &&
+        /access token could not be refreshed|codex mcp login/i.test(p.message)) {
+      this.push({ kind: "error", id: `e${off}`, text: p.message, at: time(l.timestamp) });
     } else if (p.type === "token_count") {
       const i = p.info ?? {};
       const used = i.last_token_usage?.total_tokens;
       this.meta = { ...this.meta, used: used ?? this.meta.used, window: i.model_context_window ?? this.meta.window };
     } else if (p.type === "task_complete" || p.type === "turn_aborted") {
+      this.closeAsyncQuestions(p.turn_id);
+      this.recapping = false;
       for (const h of this.helpers.values()) if (h.untilTurn) h.done = true;
       this.open.clear();
       this.waits.clear();
@@ -1074,7 +1390,7 @@ export function resultText(line, id) {
     if (text === null && o !== undefined) text = typeof o === "string" ? o : String(o?.output ?? o?.content ?? JSON.stringify(o));
   } else {
     // Cut short: take the first string after its content key, up to the cut.
-    const m = /"(?:content|text|output)":"((?:[^"\\]|\\.)*)/.exec(line);
+    const m = /"(?:content|text|output)":"((?:[^"\\]|\\.)*)/.exec(modernNames(line));
     if (m) { try { text = JSON.parse(`"${m[1].replace(/\\[^"]{0,5}$/, "")}"`); } catch { text = m[1]; } }
   }
   if (text === null) return null;
