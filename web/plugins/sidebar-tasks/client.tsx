@@ -22,18 +22,22 @@ export function liveTasks(snap: Snapshot, placeId: string): Task[] {
 }
 
 /** section: its space's group's id. The rows carry their space's drag marks (data-project, -machine, -section), so they
- *  move with it, its group and its machine (drag.ts); not data-drop: a space dragged over them lands nowhere new. */
+ *  move with it, its group and its machine (drag.ts). Not data-drop: that would light a task row as the place a dragged
+ *  space lands before; over them, a space dragged from another group stays in its own (drop it on a space or a heading). */
 export function SpaceTasks({ snap, place, sub, section }: { snap: Snapshot; place: Space; sub?: boolean; under: string; section?: string }) {
   const at = useUI((u) => u.task ?? u.max)
   const tasks = liveTasks(snap, place.id)
-  const down = !!placeDown(snap, place.id)
   return (
     <>
-      {tasks.map((t) => (
+      {tasks.map((t) => {
+        // the task's own space's machine, as the panel's row (a task listed through also may be another's)
+        const down = !!placeDown(snap, t.place)
+        return (
         <div className="rowx" key={t.id} data-space-task={t.id} data-project={place.id} data-machine={place.machine} data-section={section}>
           <Row lead={<StatusIcon t={t} time="none" dim={down} />} label={t.name} className={['stask', sub ? 'sub2' : '', down ? 'dim' : ''].join(' ')} current={at === t.id} title={t.id} onClick={() => open(t)} />
         </div>
-      ))}
+        )
+      })}
     </>
   )
 }

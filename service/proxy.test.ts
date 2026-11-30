@@ -281,11 +281,13 @@ describe("3.2's gate rules, followed through the proxy", () => {
     expect(seen).toHaveLength(2);
   });
   test("the share target: a paired device's POST /share goes on to the app (it only redirects); none without a device", async () => {
-    const { send, req, paired, seen } = setup();
+    const { send, req, paired, seen, p } = setup();
     expect((await send(req("/shepherdr/share", { method: "POST", body: "x" })))?.status).toBe(401);
     const { cookie } = paired();
-    expect(await (await send(req("/shepherdr/share", { method: "POST", body: "x", headers: withCookie(cookie) })))?.text()).toBe("app");
+    const r = req("/shepherdr/share", { method: "POST", body: "x", headers: withCookie(cookie) });
+    expect(await (await send(r))?.text()).toBe("app");
     expect(seen).toHaveLength(1);
+    expect(p.proxied(r)).toBe(true);
   });
   test("an artifact page's own files: let in by their key alone (the sandboxed page sends no cookie), read only", async () => {
     const store = tmp();

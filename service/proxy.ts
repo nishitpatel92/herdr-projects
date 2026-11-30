@@ -152,8 +152,12 @@ export class Proxy {
     if (!device) return navigation(req) && !socket ? page(pairPage(), 401) : no(401, "pair this device first");
 
     if (url.pathname === "/shepherdr/devices") return this.devicesRoute(req, device);
-    // 3.2's share target (main.ts answers it before its gate: a redirect that reads nothing): a paired device's goes on
-    if (path === "/share" && req.method === "POST") return next(req, srv);
+    // 3.2's share target (main.ts answers it before its gate: a redirect that reads nothing): a paired device's goes on,
+    // as a proxied request (the web-off and Serve-from checks see it), without the origin and x-shepherdr a write needs
+    if (path === "/share" && req.method === "POST") {
+      this.passes.set(req, { ok: true, who: `device:${device.name}`, via: "proxy", device });
+      return next(req, srv);
+    }
     if (/^\/api\/proxy(\/|$)/.test(path)) return no(403, "only on this machine");
     const write = socket || AS_WRITE.has(path) || !READS.has(req.method);
     if (write) {
