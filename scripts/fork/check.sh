@@ -50,19 +50,16 @@ else
   echo "no git history or pin tag here: not compared"
 fi
 
-step "shared lib copies match lib/"
+step "the helpers carry layout.py's paths (the SHEP block)"
 python3 bin/sync-shared --check || bad "sync-shared"
 
-step "JavaScript parses"
+step "JavaScript parses (the shared core, the Herdr button)"
 js=0
-for f in $(find mods lib core -name '*.js' 2>/dev/null); do node --input-type=module --check < "$f" || { echo "doesn't parse: $f"; js=1; }; done
+for f in core/*.js $(find herdr -name 'main.js'); do node --input-type=module --check < "$f" || { echo "doesn't parse: $f"; js=1; }; done
 [ $js = 0 ] || bad "JavaScript parses"
 
-step "TypeScript helpers build"
-for f in $(find mods -name '*.ts'); do bun build --no-bundle --target bun "$f" > /dev/null || { bad "bun build $f"; break; }; done
-
 step "JSON parses"
-for f in keys.json layouts/*.json lib/addons.json lib/features.json $(find mods -name '*.json'); do
+for f in package.json tsconfig.json web/plugins.json lib/addons.json $(find herdr -name '*.json'); do
   python3 -m json.tool "$f" > /dev/null || bad "JSON $f"
 done
 
@@ -79,13 +76,18 @@ if [ $rc != 0 ]; then
 fi
 bun run build > "$work/build.log" 2>&1 || { tail -20 "$work/build.log"; bad "bun run build"; }
 
+step "the built demo in headless Chrome (taps big enough, newest line in view, dictation and the call in the box)"
+for c in tap-check scroll-check dict-check; do
+  bun "web/demo/$c.ts" > "$work/$c.log" 2>&1 && echo "$c: ok" || { tail -20 "$work/$c.log"; bad "web/demo/$c.ts"; }
+done
+
 step "shell scripts parse"
-for f in install.sh bin/herdr-browser guard/herdr-app $(find mods -name '*.sh') scripts/fork/*.sh; do
+for f in install.sh bin/shepherdr-browser bin/shepherdr-desktop hooks/*.sh $(ls service/restart.sh 2>/dev/null) scripts/fork/*.sh; do
   bash -n "$f" || bad "bash -n $f"
   case "$(head -1 "$f")" in *bash*) ;; *) sh -n "$f" || bad "sh -n $f" ;; esac
 done
 
-step "tests (repo rules, installer, herdr-task, this fork's)"
+step "tests (repo rules, installer, shepherdr-task, this fork's)"
 python3 -m unittest discover -s test > "$work/py.log" 2>&1
 rc=$?
 tail -3 "$work/py.log"
@@ -96,17 +98,14 @@ if [ $rc != 0 ]; then
   judge "unittest" "$work/py.fail"
 fi
 
-step "installer into a brand-new throwaway home (dry run, install, doctor, uninstall; web only too)"
+step "installer into a brand-new throwaway home (dry run, install, doctor, uninstall)"
 mkdir -p "$work/home"
-for mode in full web; do
-  root="$work/root-$mode"
-  extra=""; [ $mode = web ] && extra="--web"
-  { HOME="$work/home" ./install.sh --root "$root" $extra --dry-run --yes > "$work/inst-$mode.log" 2>&1 &&
-    HOME="$work/home" ./install.sh --root "$root" $extra --yes >> "$work/inst-$mode.log" 2>&1 &&
-    HOME="$work/home" python3 bin/shepherdr doctor --root "$root" >> "$work/inst-$mode.log" 2>&1 &&
-    HOME="$work/home" python3 bin/shepherdr uninstall --root "$root" >> "$work/inst-$mode.log" 2>&1; } \
-    && echo "install ($mode): ok" || { tail -20 "$work/inst-$mode.log"; bad "install ($mode)"; }
-done
+root="$work/root"
+{ HOME="$work/home" ./install.sh --root "$root" --dry-run --yes > "$work/inst.log" 2>&1 &&
+  HOME="$work/home" ./install.sh --root "$root" --yes >> "$work/inst.log" 2>&1 &&
+  HOME="$work/home" python3 bin/shepherdr doctor --root "$root" >> "$work/inst.log" 2>&1 &&
+  HOME="$work/home" python3 bin/shepherdr uninstall --root "$root" >> "$work/inst.log" 2>&1; } \
+  && echo "install: ok" || { tail -20 "$work/inst.log"; bad "install"; }
 
 if [ -n "$failed" ]; then printf '\nThe check failed:%s\n' "$failed"; exit 1; fi
 printf '\nThe check passed.\n'
