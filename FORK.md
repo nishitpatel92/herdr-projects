@@ -5,7 +5,9 @@ tag, plus a small set of our own commits. They add **proxy mode**: the web app r
 (Caddy on a home server, over the home LAN and WireGuard) instead of Tailscale, with each device paired once
 ([docs/web-proxy.md](docs/web-proxy.md)); **live tasks in the list**: under each space in the web app's list, what its
 Tasks panel shows under Needs you and Working, then its Queued tasks (never To do, Scheduled or Done), a tap opening the
-task; and **`--space` by name**: shepherdr-task keeps a space's id when given its name. Everything else is upstream's.
+task; **`--space` by name**: shepherdr-task keeps a space's id when given its name; and **the web terminal's select, copy
+and icons**: a mouse drag selects a terminal's text, Cmd+C or Ctrl+Shift+C copies it (plain Ctrl+C stays the interrupt), and a Nerd Font
+prompt's icons draw instead of empty boxes (upstream issue 1705 for the first). Everything else is upstream's.
 
 pin: v3.2.29
 
@@ -26,6 +28,12 @@ Refreshed by `scripts/fork/sync.sh` on each sync, or by `scripts/fork/sync.sh --
 on its own (a commit that touches only FORK.md is not listed). `scripts/fork/check.sh` fails when the list is out of date.
 
 <!-- commits:start -->
+- c77c3195 Review round 4: Ctrl+Shift+C with nothing selected never becomes the shell's Ctrl+C; a drag whose release was lost still hands the keys to the box
+- 1bcb088d Review round 3: a drag needs the button still held; the CSS says where powerline arrows and older Safari fall short
+- 846ec893 Review round 2: the icon font only from the bundled file (the 60% is for its size); a note on xterm's width cache for the next sync
+- 5e1c8d4b Terminal icons one cell wide: the symbols font's em-wide glyphs scaled to the terminal font's cell (size-adjust 60%)
+- 3443d3cf Review round 1: xterm measures the icons again once their font arrives; a drag whose click never came doesn't swallow the next click
+- 464fbc9c Web terminal: a mouse drag selects, Cmd+C (Ctrl+Shift+C) copies, and a Nerd Font prompt's icons draw (Symbols Nerd Font for the private use areas)
 - a52f0721 known-failures-Darwin.txt: the installer's halfway-update test under its real name (a [darwin] subTest on the pure tag, which the old parser garbled)
 - c9422943 Review round 2: check.sh keeps subTest failures (their name, then (i=2) or [msg]); the share target passes as a proxied request; sidebar rows dim by their own task's machine as the panel's
 - 18a361ca Review round 1: the sidebar takes the Tasks panel's own groups (stopped, alerting, accepting, a task in its folder), dims for an unreachable machine, no drop line on task rows; the share target through the proxy; docs on the keyed reads' limits; check.sh reads only unittest's own FAIL lines
@@ -57,7 +65,10 @@ New files, ours alone: `service/devices.ts`, `service/proxy.ts`, `service/proxy-
 tests (`service/*.test.ts`, `test/test_fork_proxy.py`), `docs/web-proxy.md`, `scripts/fork/`, this file,
 `.herdr-projects.json`; the list's live tasks: the web plugin `web/plugins/sidebar-tasks/` (`client.tsx`: which tasks,
 the rows, the tap; its CSS and test); `--space` by name: `mods/tasks/bin/shepherdr_task/fork_spaces.py` and
-`test/test_fork_space_arg.py`. Edits to upstream's files are kept to one-line hunks, so a sync rarely conflicts:
+`test/test_fork_space_arg.py`; the terminal's select, copy and icons: `web/plugins/terminal/fork-select.ts` (the drag,
+the copy keys, the icon font's name), its test, `fork-select.css` (the font, only for Unicode's private use areas) and
+`fork-symbols.woff2` with `fork-symbols-LICENSE.txt` (Nerd Fonts' symbols-only font, MIT, the one the Herdr window
+bundles). Edits to upstream's files are kept to one-line hunks, so a sync rarely conflicts:
 
 - `service/auth.ts`: `Pass.via` may be `"proxy"`.
 - `service/main.ts`: the import; `ownLink` prefers the proxy link; push's subject (`pushOrigin`); "Tailscale isn't
@@ -72,6 +83,8 @@ the rows, the tap; its CSS and test); `--space` by name: `mods/tasks/bin/shepher
 - `mods/tasks/bin/shepherdr_task/commands.py`: the `fork_spaces` import; `space_arg(args.space)` for `bare(args.space)`
   in add, start, resume, switch, edit's move and the restart helper (six lines).
 - `mods/tasks/bin/shepherdr_task/automations.py`: the `fork_spaces` import; `space_arg(args.space)` in `auto --space`.
+- `web/plugins/terminal/client.tsx`: the `fork-select` import; `MONO` ends with the icon font; the link layer is made
+  as `withSelect(linkLayer(…), term, cap.current)` (three lines).
 
 `service/proxy.ts` follows upstream's `gate()` (`service/auth.ts`) and the paths `service/main.ts` serves: on a sync, read
 upstream's changes to both and keep the proxy's own rules in step (its sockets, the GETs checked as writes, what passes
