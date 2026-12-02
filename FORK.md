@@ -5,7 +5,9 @@ tag, plus a small set of our own commits. They add **proxy mode**: the web app r
 (Caddy on a home server, over the home LAN and WireGuard) instead of Tailscale, with each device paired once
 ([docs/web-proxy.md](docs/web-proxy.md)); **live tasks in the list**: under each space in the web app's list, what its
 Tasks panel shows under Needs you and Working, then its Queued tasks (never To do, Scheduled or Done), a tap opening the
-task; and **`--space` by name**: shepherdr-task keeps a space's id when given its name. Everything else is upstream's.
+task; **`--space` by name**: shepherdr-task keeps a space's id when given its name; and **the web terminal's select, copy
+and icons**: a mouse drag selects a terminal's text, Cmd+C (Ctrl+Shift+C off a Mac) copies it, and a Nerd Font
+prompt's icons draw instead of empty boxes (upstream issue 1705 for the first). Everything else is upstream's.
 
 pin: v3.2.29
 
@@ -57,7 +59,10 @@ New files, ours alone: `service/devices.ts`, `service/proxy.ts`, `service/proxy-
 tests (`service/*.test.ts`, `test/test_fork_proxy.py`), `docs/web-proxy.md`, `scripts/fork/`, this file,
 `.herdr-projects.json`; the list's live tasks: the web plugin `web/plugins/sidebar-tasks/` (`client.tsx`: which tasks,
 the rows, the tap; its CSS and test); `--space` by name: `mods/tasks/bin/shepherdr_task/fork_spaces.py` and
-`test/test_fork_space_arg.py`. Edits to upstream's files are kept to one-line hunks, so a sync rarely conflicts:
+`test/test_fork_space_arg.py`; the terminal's select, copy and icons: `web/plugins/terminal/fork-select.ts` (the drag,
+the copy keys, the icon font's name), its test, `fork-select.css` (the font, only for Unicode's private use areas) and
+`fork-symbols.woff2` with `fork-symbols-LICENSE.txt` (Nerd Fonts' symbols-only font, MIT, the one the Herdr window
+bundles). Edits to upstream's files are kept to one-line hunks, so a sync rarely conflicts:
 
 - `service/auth.ts`: `Pass.via` may be `"proxy"`.
 - `service/main.ts`: the import; `ownLink` prefers the proxy link; push's subject (`pushOrigin`); "Tailscale isn't
@@ -72,6 +77,8 @@ the rows, the tap; its CSS and test); `--space` by name: `mods/tasks/bin/shepher
 - `mods/tasks/bin/shepherdr_task/commands.py`: the `fork_spaces` import; `space_arg(args.space)` for `bare(args.space)`
   in add, start, resume, switch, edit's move and the restart helper (six lines).
 - `mods/tasks/bin/shepherdr_task/automations.py`: the `fork_spaces` import; `space_arg(args.space)` in `auto --space`.
+- `web/plugins/terminal/client.tsx`: the `fork-select` import; `MONO` ends with the icon font; the link layer is made
+  as `withSelect(linkLayer(…), term, cap.current)` (three lines).
 
 `service/proxy.ts` follows upstream's `gate()` (`service/auth.ts`) and the paths `service/main.ts` serves: on a sync, read
 upstream's changes to both and keep the proxy's own rules in step (its sockets, the GETs checked as writes, what passes

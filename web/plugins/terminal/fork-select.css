@@ -1,0 +1,3 @@
+/* Fork (FORK.md, fork-select.ts): Nerd Fonts' symbols for a prompt's icons, only for Unicode's private use areas, so
+   the file is fetched only when a terminal shows one of them; a copy installed on this device is used first */
+@font-face{font-family:'Shepherdr Symbols';src:local('Symbols Nerd Font Mono'),local('SymbolsNerdFontMono-Regular'),url('./fork-symbols.woff2') format('woff2');font-display:swap;unicode-range:U+E000-F8FF,U+F0000-FFFFD}

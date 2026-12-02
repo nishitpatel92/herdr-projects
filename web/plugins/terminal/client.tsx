@@ -22,6 +22,7 @@ import { linkLayer, type LinkLayer } from './linklayer.ts'
 import { mirrorFocus } from './focus.ts'
 import { focusAfterKey } from './keyrow.ts'
 import { opens, type Link } from './links.ts'
+import { ICONS, withSelect } from './fork-select.ts'
 
 /** a web page opens the way a chat's link does: a new tab (the outside browser in the Android app), or in the app
  *  when it is this app's own (kernel.ts catches it) */
@@ -78,7 +79,7 @@ function cellOf(family: string) {
   c.font = `100px ${family}`
   return (cellRatio = c.measureText('M'.repeat(20)).width / 2000 || 0.6)
 }
-const MONO = 'ui-monospace, SFMono-Regular, Menlo, monospace'
+const MONO = `ui-monospace, SFMono-Regular, Menlo, monospace, '${ICONS}'`
 
 const COARSE = '(any-pointer: coarse)'
 const onCoarse = (f: () => void) => {
@@ -213,7 +214,7 @@ export function Term({ stream, fill, onEnd }: { stream: string; fill?: boolean; 
       term.open(host.current)
       // The drawn grid can change after fit or a write. Position the outer box in that same render.
       term.onRender(land)
-      links.current = linkLayer(term, () => coarseRef.current)
+      links.current = withSelect(linkLayer(term, () => coarseRef.current), term, cap.current)
       if (term.textarea) {
         term.textarea.readOnly = true
         term.textarea.tabIndex = -1
