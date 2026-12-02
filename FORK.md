@@ -6,7 +6,7 @@ tag, plus a small set of our own commits. They add **proxy mode**: the web app r
 ([docs/web-proxy.md](docs/web-proxy.md)); **live tasks in the list**: under each space in the web app's list, what its
 Tasks panel shows under Needs you and Working, then its Queued tasks (never To do, Scheduled or Done), a tap opening the
 task; **`--space` by name**: shepherdr-task keeps a space's id when given its name; and **the web terminal's select, copy
-and icons**: a mouse drag selects a terminal's text, Cmd+C (Ctrl+Shift+C off a Mac) copies it, and a Nerd Font
+and icons**: a mouse drag selects a terminal's text, Cmd+C or Ctrl+Shift+C copies it (plain Ctrl+C stays the interrupt), and a Nerd Font
 prompt's icons draw instead of empty boxes (upstream issue 1705 for the first). Everything else is upstream's.
 
 pin: v3.2.29
