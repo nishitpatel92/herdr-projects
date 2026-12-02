@@ -28,6 +28,7 @@ Refreshed by `scripts/fork/sync.sh` on each sync, or by `scripts/fork/sync.sh --
 on its own (a commit that touches only FORK.md is not listed). `scripts/fork/check.sh` fails when the list is out of date.
 
 <!-- commits:start -->
+- 1bcb088d Review round 3: a drag needs the button still held; the CSS says where powerline arrows and older Safari fall short
 - 846ec893 Review round 2: the icon font only from the bundled file (the 60% is for its size); a note on xterm's width cache for the next sync
 - 5e1c8d4b Terminal icons one cell wide: the symbols font's em-wide glyphs scaled to the terminal font's cell (size-adjust 60%)
 - 3443d3cf Review round 1: xterm measures the icons again once their font arrives; a drag whose click never came doesn't swallow the next click
