@@ -1,5 +1,5 @@
 /* Fork (FORK.md, fork-select.ts): Nerd Fonts' symbols for a prompt's icons, only for Unicode's private use areas, so
-   the file is fetched only when a terminal shows one of them; a copy installed on this device is used first. Its
+   the file is fetched only when a terminal shows one of them (never a copy installed here, whose version may differ). Its
    icons are a whole em wide: size-adjust shrinks them to one cell of the terminal's own font (0.6 em), as a font with
    the icons built in draws them, so an icon never covers the space after it */
-@font-face{font-family:'Shepherdr Symbols';src:local('Symbols Nerd Font Mono'),local('SymbolsNerdFontMono-Regular'),url('./fork-symbols.woff2') format('woff2');font-display:swap;size-adjust:60%;unicode-range:U+E000-F8FF,U+F0000-FFFFD}
+@font-face{font-family:'Shepherdr Symbols';src:url('./fork-symbols.woff2') format('woff2');font-display:swap;size-adjust:60%;unicode-range:U+E000-F8FF,U+F0000-FFFFD}

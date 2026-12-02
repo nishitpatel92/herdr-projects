@@ -9,7 +9,7 @@
 // Icons. A Nerd Font prompt (powerlevel10k, starship and the rest) draws its icons from Unicode's private use area,
 // which no font in the terminal's list has, so the browser draws empty boxes. ICONS is Nerd Fonts' symbols-only font
 // (MIT, fork-symbols-LICENSE.txt), last in the list: fetched only for a character in that area (fork-select.css's
-// unicode-range), or taken from this device if it has it installed. The Herdr window bundles the same font.
+// unicode-range). The Herdr window bundles the same font.
 import type { Terminal } from '@xterm/xterm'
 import { notice } from '@client/kernel.ts'
 import { copyText } from '@client/copy.ts'
@@ -102,7 +102,8 @@ export function withSelect(layer: LinkLayer, term: Terminal, cap: HTMLElement | 
   }
   // xterm measures each character's width once and keeps it; the icon font arrives only once an icon shows, so the
   // icons it measured before then (with the box drawn for a missing one) are measured again: a changed font list
-  // (the same one, a space added or taken off) is what makes xterm forget its widths
+  // (the same one, a space added or taken off) is what makes xterm forget its widths (its DOM renderer's
+  // WidthCache.setFont, xterm's own code: read it again when xterm is updated)
   const fonts = cap.ownerDocument?.fonts
   const loaded = (e: Event) => {
     if (!(e as FontFaceSetLoadEvent).fontfaces?.some((f) => f.family.replace(/["']/g, '') === ICONS)) return

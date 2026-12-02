@@ -169,7 +169,8 @@ test("the terminal's font list ends with the symbols font, declared for the priv
   expect(client).toContain("monospace, '${ICONS}'`")
   const css = readFileSync(new URL('./fork-select.css', import.meta.url), 'utf8')
   expect(css).toContain(`font-family:'${ICONS}'`)
-  expect(css).toContain("url('./fork-symbols.woff2') format('woff2')")
+  // only the bundled file, whose size the 60% below is for
+  expect(css).toContain("src:url('./fork-symbols.woff2') format('woff2');")
   expect(css).toContain('unicode-range:U+E000-F8FF,U+F0000-FFFFD')
   // an icon is one cell wide (a whole em in the font itself)
   expect(css).toContain('size-adjust:60%')
