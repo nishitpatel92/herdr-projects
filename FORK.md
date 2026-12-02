@@ -28,6 +28,7 @@ Refreshed by `scripts/fork/sync.sh` on each sync, or by `scripts/fork/sync.sh --
 on its own (a commit that touches only FORK.md is not listed). `scripts/fork/check.sh` fails when the list is out of date.
 
 <!-- commits:start -->
+- 464fbc9c Web terminal: a mouse drag selects, Cmd+C (Ctrl+Shift+C) copies, and a Nerd Font prompt's icons draw (Symbols Nerd Font for the private use areas)
 - a52f0721 known-failures-Darwin.txt: the installer's halfway-update test under its real name (a [darwin] subTest on the pure tag, which the old parser garbled)
 - c9422943 Review round 2: check.sh keeps subTest failures (their name, then (i=2) or [msg]); the share target passes as a proxied request; sidebar rows dim by their own task's machine as the panel's
 - 18a361ca Review round 1: the sidebar takes the Tasks panel's own groups (stopped, alerting, accepting, a task in its folder), dims for an unreachable machine, no drop line on task rows; the share target through the proxy; docs on the keyed reads' limits; check.sh reads only unittest's own FAIL lines
