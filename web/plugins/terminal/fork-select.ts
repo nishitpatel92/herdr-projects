@@ -59,9 +59,10 @@ export function withSelect(layer: LinkLayer, term: Terminal, cap: HTMLElement | 
     return cellAt(x, y, r, size, term.cols, term.rows, term.buffer.active.viewportY)
   }
   const down = (e: PointerEvent) => {
+    // a drag whose click never came (let go outside the window) doesn't swallow this one's
+    dragged = false
     if (e.pointerType !== 'mouse' || e.button !== 0 || !screen) return
     start = { x: e.clientX, y: e.clientY, cell: cellOf(e.clientX, e.clientY), id: e.pointerId }
-    dragged = false
   }
   const move = (e: PointerEvent) => {
     if (!start || e.pointerId !== start.id) return
@@ -99,12 +100,24 @@ export function withSelect(layer: LinkLayer, term: Terminal, cap: HTMLElement | 
     e.preventDefault()
     e.clipboardData.setData('text/plain', term.getSelection())
   }
-  const on: [string, EventListener][] = [['pointerdown', down as EventListener], ['pointermove', move as EventListener], ['pointerup', up as EventListener], ['pointercancel', up as EventListener], ['click', click as EventListener], ['keydown', key as EventListener], ['copy', copied as EventListener]]
+  // xterm measures each character's width once and keeps it; the icon font arrives only once an icon shows, so the
+  // icons it measured before then (with the box drawn for a missing one) are measured again: a changed font list
+  // (the same one, a space added or taken off) is what makes xterm forget its widths
+  const fonts = cap.ownerDocument?.fonts
+  const loaded = (e: Event) => {
+    if (!(e as FontFaceSetLoadEvent).fontfaces?.some((f) => f.family.replace(/["']/g, '') === ICONS)) return
+    const f = term.options.fontFamily ?? ''
+    term.options.fontFamily = f.endsWith(' ') ? f.trimEnd() : `${f} `
+    term.refresh(0, term.rows - 1)
+  }
+  fonts?.addEventListener('loadingdone', loaded)
+  const on: [string, EventListener][] = [['pointerdown', down as EventListener], ['pointermove', move as EventListener], ['pointerup', up as EventListener], ['pointercancel', ((e: PointerEvent) => { up(e); dragged = false }) as EventListener], ['click', click as EventListener], ['keydown', key as EventListener], ['copy', copied as EventListener]]
   for (const [t, f] of on) cap.addEventListener(t, f)
   return {
     ...layer,
     dispose() {
       for (const [t, f] of on) cap.removeEventListener(t, f)
+      fonts?.removeEventListener('loadingdone', loaded)
       layer.dispose()
     },
   }

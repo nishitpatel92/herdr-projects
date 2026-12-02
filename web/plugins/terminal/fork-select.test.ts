@@ -50,8 +50,12 @@ function rig() {
     clearSelection() { sel.cleared++; marked = '' },
     hasSelection: () => marked !== '',
     getSelection: () => marked,
-  } as unknown as Terminal
-  const cap = Object.assign(new EventTarget(), { focused: 0, captured: 0, focus() { this.focused++ }, setPointerCapture() { this.captured++ } })
+    options: { fontFamily: 'mono, icons' },
+    refreshed: 0,
+    refresh() { (this as unknown as { refreshed: number }).refreshed++ },
+  } as unknown as Terminal & { refreshed: number }
+  const fonts = new EventTarget()
+  const cap = Object.assign(new EventTarget(), { ownerDocument: { activeElement: null, fonts }, focused: 0, captured: 0, focus() { this.focused++ }, setPointerCapture() { this.captured++ } })
   let disposed = 0
   const layer = { at: () => null, hover() {}, rect: () => null, redraw() {}, dispose: () => { disposed++ } } as LinkLayer
   const copies: string[] = []
@@ -62,7 +66,7 @@ function rig() {
     return e
   }
   const mouse = (type: string, x: number, y: number, more: object = {}) => fire(type, { pointerType: 'mouse', button: 0, pointerId: 1, clientX: x, clientY: y, ...more })
-  return { sel, cap, wrapped, copies, fire, mouse, disposed: () => disposed, marked: () => marked }
+  return { term, fonts, sel, cap, wrapped, copies, fire, mouse, disposed: () => disposed, marked: () => marked }
 }
 
 test('a mouse drag selects from the cell it went down on to the one it is over, and its click is swallowed', () => {
@@ -87,6 +91,31 @@ test('a mouse drag selects from the cell it went down on to the one it is over, 
   expect(r.fire('click').defaultPrevented).toBe(false)
   expect(reached).toBe(true)
   expect(r.sel.cleared).toBe(1)
+})
+
+test("a drag whose click never came doesn't swallow the next tap's", () => {
+  const r = rig()
+  r.mouse('pointerdown', 15, 30)
+  r.mouse('pointermove', 200, 100)
+  r.mouse('pointerup', 200, 100)
+  // no click: the button went up outside the window; then a finger taps
+  r.mouse('pointerdown', 15, 30, { pointerType: 'touch' })
+  expect(r.fire('click').defaultPrevented).toBe(false)
+})
+
+test('the icon font arriving makes xterm measure its characters again', () => {
+  const r = rig()
+  const load = (family: string) => r.fonts.dispatchEvent(Object.assign(new Event('loadingdone'), { fontfaces: [{ family }] }))
+  load('Inter')
+  expect(r.term.options.fontFamily).toBe('mono, icons')
+  load(`"${ICONS}"`)
+  expect(r.term.options.fontFamily).toBe('mono, icons ')
+  expect(r.term.refreshed).toBe(1)
+  load(ICONS)
+  expect(r.term.options.fontFamily).toBe('mono, icons')
+  r.wrapped.dispose()
+  load(ICONS)
+  expect(r.term.refreshed).toBe(2)
 })
 
 test('a finger or a right button never selects', () => {
