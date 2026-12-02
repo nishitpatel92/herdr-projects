@@ -1,5 +1,8 @@
 /* Fork (FORK.md, fork-select.ts): Nerd Fonts' symbols for a prompt's icons, only for Unicode's private use areas, so
    the file is fetched only when a terminal shows one of them (never a copy installed here, whose version may differ). Its
    icons are a whole em wide: size-adjust shrinks them to one cell of the terminal's own font (0.6 em), as a font with
-   the icons built in draws them, so an icon never covers the space after it */
+   the icons built in draws them, so an icon never covers the space after it. Powerline's segment arrows (U+E0B0 on)
+   are drawn whole-row tall by a terminal itself; here they shrink too, to about half the row (xterm draws them itself
+   only in its canvas and WebGL renderers, not the DOM one used here). A browser without size-adjust (Safari before
+   17) draws the icons a whole em wide, over the cell after them */
 @font-face{font-family:'Shepherdr Symbols';src:url('./fork-symbols.woff2') format('woff2');font-display:swap;size-adjust:60%;unicode-range:U+E000-F8FF,U+F0000-FFFFD}

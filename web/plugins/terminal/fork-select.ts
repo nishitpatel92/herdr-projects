@@ -66,6 +66,12 @@ export function withSelect(layer: LinkLayer, term: Terminal, cap: HTMLElement | 
   }
   const move = (e: PointerEvent) => {
     if (!start || e.pointerId !== start.id) return
+    // the button went up where the box never heard it (a Ctrl+click's menu, a menu over the box): no drag
+    if (!(e.buttons & 1)) {
+      start = null
+      dragged = false
+      return
+    }
     if (!dragged) {
       if (Math.hypot(e.clientX - start.x, e.clientY - start.y) < DRAG) return
       dragged = true

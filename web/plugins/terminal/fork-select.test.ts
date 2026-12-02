@@ -65,7 +65,7 @@ function rig() {
     cap.dispatchEvent(e)
     return e
   }
-  const mouse = (type: string, x: number, y: number, more: object = {}) => fire(type, { pointerType: 'mouse', button: 0, pointerId: 1, clientX: x, clientY: y, ...more })
+  const mouse = (type: string, x: number, y: number, more: object = {}) => fire(type, { pointerType: 'mouse', button: 0, buttons: type === 'pointerup' ? 0 : 1, pointerId: 1, clientX: x, clientY: y, ...more })
   return { term, fonts, sel, cap, wrapped, copies, fire, mouse, disposed: () => disposed, marked: () => marked }
 }
 
@@ -101,6 +101,15 @@ test("a drag whose click never came doesn't swallow the next tap's", () => {
   // no click: the button went up outside the window; then a finger taps
   r.mouse('pointerdown', 15, 30, { pointerType: 'touch' })
   expect(r.fire('click').defaultPrevented).toBe(false)
+})
+
+test('a mouse-down whose release the box never heard arms no drag: the next plain move selects nothing', () => {
+  const r = rig()
+  r.mouse('pointerdown', 15, 30)
+  // no pointerup (a Ctrl+click's context menu took it); the mouse moves on with no button held
+  r.mouse('pointermove', 200, 100, { buttons: 0 })
+  r.mouse('pointermove', 300, 150, { buttons: 1 })
+  expect(r.sel.select).toBeUndefined()
 })
 
 test('the icon font arriving makes xterm measure its characters again', () => {
