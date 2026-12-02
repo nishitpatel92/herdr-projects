@@ -58,6 +58,10 @@ export function withSelect(layer: LinkLayer, term: Terminal, cap: HTMLElement | 
     const size = c && c.width > 0 && c.height > 0 ? c : { width: r.width / term.cols || 8, height: r.height / term.rows || 17 }
     return cellAt(x, y, r, size, term.cols, term.rows, term.buffer.active.viewportY)
   }
+  // the keys come here, so Cmd+C copies what was just marked (a drag from a link never focused the box)
+  const focus = () => {
+    if (cap.ownerDocument?.activeElement !== cap) cap.focus({ preventScroll: true })
+  }
   const down = (e: PointerEvent) => {
     // a drag whose click never came (let go outside the window) doesn't swallow this one's
     dragged = false
@@ -69,6 +73,7 @@ export function withSelect(layer: LinkLayer, term: Terminal, cap: HTMLElement | 
     // the button went up where the box never heard it (a Ctrl+click's menu, a menu over the box): no drag
     if (!(e.buttons & 1)) {
       start = null
+      if (dragged) focus()
       dragged = false
       return
     }
@@ -85,8 +90,7 @@ export function withSelect(layer: LinkLayer, term: Terminal, cap: HTMLElement | 
     if (!start || e.pointerId !== start.id) return
     start = null
     if (!dragged) return term.clearSelection()
-    // the keys come here, so Cmd+C copies what was just marked (a drag from a link never focused the box)
-    if (cap.ownerDocument?.activeElement !== cap) cap.focus({ preventScroll: true })
+    focus()
   }
   const click = (e: MouseEvent) => {
     if (!dragged) return
@@ -95,7 +99,15 @@ export function withSelect(layer: LinkLayer, term: Terminal, cap: HTMLElement | 
     e.stopImmediatePropagation()
   }
   const key = (e: KeyboardEvent) => {
-    if (!copyKey(e) || !term.hasSelection()) return
+    if (!copyKey(e)) return
+    // Ctrl+Shift+C with nothing marked copies nothing, never an interrupt (Cmd+C sends no key either way)
+    if (!term.hasSelection()) {
+      if (e.ctrlKey) {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+      }
+      return
+    }
     e.preventDefault()
     e.stopImmediatePropagation()
     void copy(term.getSelection(), cap).then((ok) => ok && notice('Copied'))

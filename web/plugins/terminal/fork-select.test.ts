@@ -110,6 +110,13 @@ test('a mouse-down whose release the box never heard arms no drag: the next plai
   r.mouse('pointermove', 200, 100, { buttons: 0 })
   r.mouse('pointermove', 300, 150, { buttons: 1 })
   expect(r.sel.select).toBeUndefined()
+  expect(r.cap.focused).toBe(0)
+  // a drag under way whose release was lost: what it marked stays, and the keys come to the box to copy it
+  r.mouse('pointerdown', 15, 30)
+  r.mouse('pointermove', 200, 100)
+  r.mouse('pointermove', 210, 100, { buttons: 0 })
+  expect(r.sel.select).toBeDefined()
+  expect(r.cap.focused).toBe(1)
 })
 
 test('the icon font arriving makes xterm measure its characters again', () => {
@@ -144,9 +151,12 @@ test('the copy keys copy the selection and reach no one else; without one they p
   let reached = 0
   r.cap.addEventListener('keydown', () => { reached++ })
   const key = (k: object) => r.fire('keydown', { key: 'c', metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, ...k })
-  // nothing selected: Cmd+C goes on as before
+  // nothing selected: Cmd+C goes on as before; Ctrl+Shift+C stops (it never becomes the shell's Ctrl+C)
   expect(key({ metaKey: true }).defaultPrevented).toBe(false)
   expect(reached).toBe(1)
+  expect(key({ ctrlKey: true, shiftKey: true }).defaultPrevented).toBe(true)
+  expect(reached).toBe(1)
+  expect(r.copies).toEqual([])
   r.mouse('pointerdown', 0, 0)
   r.mouse('pointermove', 50, 0)
   r.mouse('pointerup', 50, 0)
