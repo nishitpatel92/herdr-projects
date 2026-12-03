@@ -28,13 +28,16 @@ LIVE = [{"id": "home", "name": "Home", "folder": "/h", "machine": None, "at": 1}
 
 
 class CoreSpaces(unittest.TestCase):
-    def docs(self, doc):
+    def docs(self, doc, core=None):
         state = tempfile.mkdtemp()
         self.addCleanup(__import__("shutil").rmtree, state)
         d = os.path.join(state, "herdr-core", SESSION)
         os.makedirs(d)
         with open(os.path.join(d, "docs.json"), "w") as f:
             json.dump(doc, f)
+        if core is not None:
+            with open(os.path.join(d, "core.json"), "w") as f:
+                json.dump(core, f)
         p = mock.patch.dict(os.environ, {"XDG_STATE_HOME": state})
         p.start()
         self.addCleanup(p.stop)
@@ -77,8 +80,25 @@ class CoreSpaces(unittest.TestCase):
 
     def test_odd_shapes_read_as_no_list(self):
         for doc in ({}, {"shepherdr": None}, {"shepherdr": {"value": None}}, {"shepherdr": {"value": {"spaces": "x"}}},
-                    {"shepherdr": "x", "herdr-app": {"value": {"spaces": OLD}}}, [], None):
+                    {"shepherdr": "x", "herdr-app": {"value": {"spaces": OLD}}}, [], None, [1], "x"):
             self.assertIsInstance(fork_spaces.doc_spaces(doc), list, doc)
+
+    def test_a_31_document_without_spaces_falls_back(self):
+        self.docs({"shepherdr": {"value": {"tasks.pinned": []}}, "herdr-app": {"value": {"spaces": OLD}}})
+        self.assertEqual(self.ids(), ["sp1", "sp2"])
+
+    def test_served_by_another_machine_passes_unchecked(self):
+        """A linked machine (or a former host) keeps only a stale copy: the live list is the host's."""
+        stale = {"herdr-app": {"value": {"spaces": OLD}}, "shepherdr.host": {"value": {"id": "M", "at": 1}}}
+        self.docs(stale, core={"id": "L"})
+        self.assertEqual(fork_spaces.space_arg("made-on-the-host"), "made-on-the-host")
+        self.docs(stale, core={"id": "M"})  # the record names this machine: checked
+        with self.assertRaises(Fail):
+            fork_spaces.space_arg("made-on-the-host")
+
+    def test_everything_is_home_in_the_live_list(self):
+        self.docs({"shepherdr": {"value": {"spaces": [dict(LIVE[0], folder=os.path.expanduser("~"))] + LIVE[1:]}}})
+        self.assertEqual(launch.everything_of(launch.core_spaces()), "home")
 
     def test_the_folder_lookup_sees_the_new_space(self):
         from shepherdr_task import assistant_settings

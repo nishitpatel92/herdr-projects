@@ -23,8 +23,11 @@ def doc_spaces(doc):
     new one. The old key is read only when the new one holds no list: a machine whose service hasn't written its
     document yet (tasks only, or before its first start on 3.2), where the window's list is still the best there is.
     core_spaces keeps its own filter (this machine's, with a folder, no "/" in the id) on what this returns."""
+    if not isinstance(doc, dict):
+        return []
+
     def spaces(key):
-        v = ((doc or {}).get(key) or {}).get("value") if isinstance((doc or {}).get(key), dict) else None
+        v = doc[key].get("value") if isinstance(doc.get(key), dict) else None
         return v.get("spaces") if isinstance(v, dict) and isinstance(v.get("spaces"), list) else None
     live = spaces("shepherdr")
     return live if live is not None else (spaces("herdr-app") or [])
@@ -34,11 +37,24 @@ def local_spaces():
     """[{id, name, ...}] of this machine's spaces, or None when there are none to read (3.2 has no window to ask:
     every machine Shepherdr serves keeps at least its home space)."""
     from .launch import core_spaces
+    if served_elsewhere():
+        return None
     try:
         spaces = core_spaces()
     except Fail:  # refused outside the real environment (base.guard)
         return None
     return spaces or None
+
+
+def served_elsewhere():
+    """Whether Serve from's record (herdr-core document "shepherdr.host", which linked machines hold too) names another
+    machine. The live list is then the host's, and this machine's own document holds at most a stale copy (the
+    window's, or its own list frozen when it stopped serving), so --space can't be checked here: it passes as before."""
+    from .home import _core_file
+    rec = ((_core_file("docs.json") or {}).get("shepherdr.host") or {})
+    rec = rec.get("value") if isinstance(rec, dict) else None
+    me = _core_file("core.json")
+    return isinstance(rec, dict) and bool(rec.get("id")) and rec["id"] != (me.get("id") if isinstance(me, dict) else None)
 
 
 def space_arg(value, spaces=None):
