@@ -8,8 +8,8 @@ under no space. Now: an id passes bare, as before, and so does "machine/id"
 fails, listing the spaces. It passes as before, unchecked, where the list is empty or can't be read (no herdr-core
 document here, a machine that only runs tasks, or one whose document lists no space of its own with a folder:
 launch.core_spaces leaves those out), where Serve from's record says another machine serves (served_elsewhere), and
-where only the Herdr window's old copy is here and the value is in it by no id or name (a space made since; "null",
-an Assistant without its labels, is still refused).
+where only the Herdr window's old copy is here and the value is in it by no id or name (a space made since).
+"null" (an Assistant without its labels, "machine/null" too) is refused everywhere, also where no list is read.
 """
 
 from .base import Fail
@@ -73,7 +73,7 @@ def space_arg(value, spaces=None):
     """--space's value as the space id shepherdr-task keeps (bare); a Fail when it names no one space."""
     if not value:
         return value
-    if value == "null":  # an Assistant without its space labels
+    if bare(value) == "null":  # an Assistant without its space labels, wherever it is
         raise Fail("No space 'null': pass a space's id or name.")
     if "/" in value:  # "machine/id": another machine's space, whose list isn't here to check against
         return bare(value)
@@ -88,7 +88,7 @@ def space_arg(value, spaces=None):
     if len(named) == 1:
         return bare(named[0]["id"])
     # only the window's old copy here: a space made since isn't in it, so a miss isn't proof
-    if not live and not named and value != "null":
+    if not live and not named:
         return bare(value)
     listed = ", ".join(f"{s.get('name') or '(no name)'} ({s['id']})" for s in spaces) or "none (this machine has no spaces)"
     if named:

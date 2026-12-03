@@ -85,6 +85,9 @@ class CoreSpaces(unittest.TestCase):
         self.docs({"herdr-app": {"value": {"spaces": OLD}}, "shepherdr": {"value": {"spaces": []}}})
         self.assertEqual(self.ids(), [])
         self.assertEqual(fork_spaces.space_arg("anything"), "anything")  # no list: unchecked, as before
+        for v in ("null", "vm/null"):
+            with self.assertRaises(Fail):
+                fork_spaces.space_arg(v)
 
     def test_odd_shapes_read_as_no_list(self):
         for doc in ({}, {"shepherdr": None}, {"shepherdr": {"value": None}}, {"shepherdr": {"value": {"spaces": "x"}}},
