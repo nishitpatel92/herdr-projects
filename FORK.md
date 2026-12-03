@@ -29,6 +29,7 @@ Refreshed by `scripts/fork/sync.sh` on each sync, or by `scripts/fork/sync.sh --
 on its own (a commit that touches only FORK.md is not listed). `scripts/fork/check.sh` fails when the list is out of date.
 
 <!-- commits:start -->
+- 70061c38 Review round 1: a machine another one serves passes --space unchecked (its own copy is stale); odd document shapes read as no list; tests for a 3.1 document and Home
 - 1c524b3f shepherdr-task: the space list from Shepherdr's live list (the shared document's "shepherdr" spaces), not the Herdr window's stale copy; --space takes spaces made since
 - c77c3195 Review round 4: Ctrl+Shift+C with nothing selected never becomes the shell's Ctrl+C; a drag whose release was lost still hands the keys to the box
 - 1bcb088d Review round 3: a drag needs the button still held; the CSS says where powerline arrows and older Safari fall short
