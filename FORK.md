@@ -29,6 +29,7 @@ Refreshed by `scripts/fork/sync.sh` on each sync, or by `scripts/fork/sync.sh --
 on its own (a commit that touches only FORK.md is not listed). `scripts/fork/check.sh` fails when the list is out of date.
 
 <!-- commits:start -->
+- 935bc5f5 Review round 4: "null" refused whatever list is here; the Serve from check reads a document that is no object as none
 - a9b6f15c Review round 3: an ambiguous name or "null" is still refused with only the old copy; one helper reads a document's list; docstrings say when --space passes unchecked
 - fd88c27b Review round 2: with only the window's old copy here (a linked machine without a Serve from record), a miss passes unchecked; tests for a former host and a missing core.json
 - 70061c38 Review round 1: a machine another one serves passes --space unchecked (its own copy is stale); odd document shapes read as no list; tests for a 3.1 document and Home
