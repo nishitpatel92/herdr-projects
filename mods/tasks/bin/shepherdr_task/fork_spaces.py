@@ -1,4 +1,5 @@
-"""Fork (nishitpatel92): --space resolved against this machine's spaces (launch.core_spaces, Shepherdr's own list).
+"""Fork (nishitpatel92): --space resolved against this machine's spaces (launch.core_spaces, Shepherdr's own list:
+the shared document's "shepherdr" spaces, doc_spaces below).
 
 A task keeps the space it was given, and the Tasks pane, the sidebar's live tasks and the labels on its agents all
 compare space ids. Given a name (`--space agent-workspace`), shepherdr-task used to keep the name, so the task showed
@@ -11,6 +12,22 @@ value passes as before, unchecked.
 
 from .base import Fail
 from .settings import bare
+
+
+def doc_spaces(doc):
+    """The spaces list in herdr-core's shared document (docs.json, Shepherdr's session), for launch.core_spaces.
+
+    Shepherdr 3.2's service keeps the live list under "shepherdr" (service/model.ts: {id, name, folder, machine, at};
+    machine null for this machine's own, a linked machine's name otherwise, id "home" for Home). "herdr-app" is the Herdr
+    window's list, carried over into it once and never updated since, so a space made in the web app is only in the
+    new one. The old key is read only when the new one holds no list: a machine whose service hasn't written its
+    document yet (tasks only, or before its first start on 3.2), where the window's list is still the best there is.
+    core_spaces keeps its own filter (this machine's, with a folder, no "/" in the id) on what this returns."""
+    def spaces(key):
+        v = ((doc or {}).get(key) or {}).get("value") if isinstance((doc or {}).get(key), dict) else None
+        return v.get("spaces") if isinstance(v, dict) and isinstance(v.get("spaces"), list) else None
+    live = spaces("shepherdr")
+    return live if live is not None else (spaces("herdr-app") or [])
 
 
 def local_spaces():

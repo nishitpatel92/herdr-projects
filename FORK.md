@@ -5,7 +5,8 @@ tag, plus a small set of our own commits. They add **proxy mode**: the web app r
 (Caddy on a home server, over the home LAN and WireGuard) instead of Tailscale, with each device paired once
 ([docs/web-proxy.md](docs/web-proxy.md)); **live tasks in the list**: under each space in the web app's list, what its
 Tasks panel shows under Needs you and Working, then its Queued tasks (never To do, Scheduled or Done), a tap opening the
-task; **`--space` by name**: shepherdr-task keeps a space's id when given its name; and **the web terminal's select, copy
+task; **`--space` by name**: shepherdr-task keeps a space's id when given its name, checked against Shepherdr's live list of
+spaces (not the Herdr window's stale copy); and **the web terminal's select, copy
 and icons**: a mouse drag selects a terminal's text, Cmd+C or Ctrl+Shift+C copies it (plain Ctrl+C stays the interrupt), and a Nerd Font
 prompt's icons draw instead of empty boxes (upstream issue 1705 for the first). Everything else is upstream's.
 
@@ -64,8 +65,9 @@ on its own (a commit that touches only FORK.md is not listed). `scripts/fork/che
 New files, ours alone: `service/devices.ts`, `service/proxy.ts`, `service/proxy-pages.ts`, `service/proxy-cli.ts`, their
 tests (`service/*.test.ts`, `test/test_fork_proxy.py`), `docs/web-proxy.md`, `scripts/fork/`, this file,
 `.herdr-projects.json`; the list's live tasks: the web plugin `web/plugins/sidebar-tasks/` (`client.tsx`: which tasks,
-the rows, the tap; its CSS and test); `--space` by name: `mods/tasks/bin/shepherdr_task/fork_spaces.py` and
-`test/test_fork_space_arg.py`; the terminal's select, copy and icons: `web/plugins/terminal/fork-select.ts` (the drag,
+the rows, the tap; its CSS and test); `--space` by name and the space list it checks: `mods/tasks/bin/shepherdr_task/fork_spaces.py` (`doc_spaces`: Shepherdr's
+live list, the shared document's `shepherdr` spaces, the window's old `herdr-app` copy only when that is absent),
+`test/test_fork_space_arg.py` and `test/test_fork_core_spaces.py`; the terminal's select, copy and icons: `web/plugins/terminal/fork-select.ts` (the drag,
 the copy keys, the icon font's name), its test, `fork-select.css` (the font, only for Unicode's private use areas) and
 `fork-symbols.woff2` with `fork-symbols-LICENSE.txt` (Nerd Fonts' symbols-only font, MIT, the one the Herdr window
 bundles). Edits to upstream's files are kept to one-line hunks, so a sync rarely conflicts:
@@ -78,6 +80,7 @@ bundles). Edits to upstream's files are kept to one-line hunks, so a sync rarely
 - `package.json`: a `check` script (`npm run check` runs `scripts/fork/check.sh`).
 - `web/plugins.json`: `sidebar-tasks` in the list of plugins.
 - `web/src/kernel.ts`: the `views.spaceTasks` view (one line in `Registry`).
+- `mods/tasks/bin/shepherdr_task/launch.py`: `core_spaces` reads the spaces through `fork_spaces.doc_spaces` (one line).
 - `web/src/list.tsx`: the space row (`SpaceRow`) returns a fragment and draws `views.spaceTasks` after its row (three
   lines).
 - `mods/tasks/bin/shepherdr_task/commands.py`: the `fork_spaces` import; `space_arg(args.space)` for `bare(args.space)`
