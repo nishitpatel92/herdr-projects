@@ -75,6 +75,11 @@ class CoreSpaces(unittest.TestCase):
         # a linked machine with no Serve from record: a space made on the host since isn't in the old copy
         self.assertEqual(fork_spaces.space_arg("sp9"), "sp9")
         self.assertEqual(fork_spaces.space_arg("fresh"), "fresh")
+        with self.assertRaises(Fail):
+            fork_spaces.space_arg("null")  # an Assistant without its labels
+        self.docs({"herdr-app": {"value": {"spaces": OLD + [dict(OLD[0], id="sp3")]}}})
+        with self.assertRaises(Fail):
+            fork_spaces.space_arg("shop")  # two spaces named it: a name, ambiguous
 
     def test_an_empty_live_list_is_not_replaced_by_the_old_one(self):
         self.docs({"herdr-app": {"value": {"spaces": OLD}}, "shepherdr": {"value": {"spaces": []}}})
