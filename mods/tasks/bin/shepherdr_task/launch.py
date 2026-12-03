@@ -561,7 +561,7 @@ def core_spaces():
                         "herdr-core", SESSION, "docs.json")
     try:
         with open(path) as f:
-            spaces = ((json.load(f).get("herdr-app") or {}).get("value") or {}).get("spaces") or []
+            from .fork_spaces import doc_spaces; spaces = doc_spaces(json.load(f))  # fork: Shepherdr's live list
     except (OSError, ValueError, AttributeError):
         return []
     return [x for x in spaces if isinstance(x, dict) and x.get("id") and "/" not in str(x["id"]) and not x.get("machine") and x.get("folder")]

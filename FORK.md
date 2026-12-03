@@ -1,13 +1,14 @@
 # This fork
 
-Our pinned Shepherdr: upstream ([eliasstravik/shepherdr](https://github.com/eliasstravik/shepherdr)) at one release
-tag, plus a small set of our own commits. They add **proxy mode**: the web app reached through our own reverse proxy
-(Caddy on a home server, over the home LAN and WireGuard) instead of Tailscale, with each device paired once
+Our pinned Shepherdr: upstream ([eliasstravik/shepherdr](https://github.com/eliasstravik/shepherdr)) at one release tag,
+plus a small set of our own commits. They add **proxy mode**: the web app reached through our own reverse proxy (Caddy
+on a home server, over the home LAN and WireGuard) instead of Tailscale, with each device paired once
 ([docs/web-proxy.md](docs/web-proxy.md)); **live tasks in the list**: under each space in the web app's list, what its
 Tasks panel shows under Needs you and Working, then its Queued tasks (never To do, Scheduled or Done), a tap opening the
-task; **`--space` by name**: shepherdr-task keeps a space's id when given its name; and **the web terminal's select, copy
-and icons**: a mouse drag selects a terminal's text, Cmd+C or Ctrl+Shift+C copies it (plain Ctrl+C stays the interrupt), and a Nerd Font
-prompt's icons draw instead of empty boxes (upstream issue 1705 for the first). Everything else is upstream's.
+task; **`--space` by name**: shepherdr-task keeps a space's id when given its name, checked against Shepherdr's live
+list of spaces (not the Herdr window's stale copy); and **the web terminal's select, copy and icons**: a mouse drag
+selects a terminal's text, Cmd+C or Ctrl+Shift+C copies it (plain Ctrl+C stays the interrupt), and a Nerd Font prompt's
+icons draw instead of empty boxes (upstream issue 1705 for the first). Everything else is upstream's.
 
 pin: v3.2.29
 
@@ -28,6 +29,12 @@ Refreshed by `scripts/fork/sync.sh` on each sync, or by `scripts/fork/sync.sh --
 on its own (a commit that touches only FORK.md is not listed). `scripts/fork/check.sh` fails when the list is out of date.
 
 <!-- commits:start -->
+- 6468a0d4 Review round 5: "null" refused with a machine too; the docstring says it is refused everywhere
+- 935bc5f5 Review round 4: "null" refused whatever list is here; the Serve from check reads a document that is no object as none
+- a9b6f15c Review round 3: an ambiguous name or "null" is still refused with only the old copy; one helper reads a document's list; docstrings say when --space passes unchecked
+- fd88c27b Review round 2: with only the window's old copy here (a linked machine without a Serve from record), a miss passes unchecked; tests for a former host and a missing core.json
+- 70061c38 Review round 1: a machine another one serves passes --space unchecked (its own copy is stale); odd document shapes read as no list; tests for a 3.1 document and Home
+- 1c524b3f shepherdr-task: the space list from Shepherdr's live list (the shared document's "shepherdr" spaces), not the Herdr window's stale copy; --space takes spaces made since
 - c77c3195 Review round 4: Ctrl+Shift+C with nothing selected never becomes the shell's Ctrl+C; a drag whose release was lost still hands the keys to the box
 - 1bcb088d Review round 3: a drag needs the button still held; the CSS says where powerline arrows and older Safari fall short
 - 846ec893 Review round 2: the icon font only from the bundled file (the 60% is for its size); a note on xterm's width cache for the next sync
@@ -64,11 +71,14 @@ on its own (a commit that touches only FORK.md is not listed). `scripts/fork/che
 New files, ours alone: `service/devices.ts`, `service/proxy.ts`, `service/proxy-pages.ts`, `service/proxy-cli.ts`, their
 tests (`service/*.test.ts`, `test/test_fork_proxy.py`), `docs/web-proxy.md`, `scripts/fork/`, this file,
 `.herdr-projects.json`; the list's live tasks: the web plugin `web/plugins/sidebar-tasks/` (`client.tsx`: which tasks,
-the rows, the tap; its CSS and test); `--space` by name: `mods/tasks/bin/shepherdr_task/fork_spaces.py` and
-`test/test_fork_space_arg.py`; the terminal's select, copy and icons: `web/plugins/terminal/fork-select.ts` (the drag,
-the copy keys, the icon font's name), its test, `fork-select.css` (the font, only for Unicode's private use areas) and
-`fork-symbols.woff2` with `fork-symbols-LICENSE.txt` (Nerd Fonts' symbols-only font, MIT, the one the Herdr window
-bundles). Edits to upstream's files are kept to one-line hunks, so a sync rarely conflicts:
+the rows, the tap; its CSS and test); `--space` by name and the space list it checks:
+`mods/tasks/bin/shepherdr_task/fork_spaces.py` (`doc_spaces`: Shepherdr's live list, the shared document's `shepherdr`
+spaces, the window's old `herdr-app` copy only when that is absent, where a miss passes unchecked; on a machine Serve
+from's record says another serves, unchecked), `test/test_fork_space_arg.py` and `test/test_fork_core_spaces.py`; the
+terminal's select, copy and icons: `web/plugins/terminal/fork-select.ts` (the drag, the copy keys, the icon font's
+name), its test, `fork-select.css` (the font, only for Unicode's private use areas) and `fork-symbols.woff2` with
+`fork-symbols-LICENSE.txt` (Nerd Fonts' symbols-only font, MIT, the one the Herdr window bundles). Edits to upstream's
+files are kept to one-line hunks, so a sync rarely conflicts:
 
 - `service/auth.ts`: `Pass.via` may be `"proxy"`.
 - `service/main.ts`: the import; `ownLink` prefers the proxy link; push's subject (`pushOrigin`); "Tailscale isn't
@@ -82,6 +92,7 @@ bundles). Edits to upstream's files are kept to one-line hunks, so a sync rarely
   lines).
 - `mods/tasks/bin/shepherdr_task/commands.py`: the `fork_spaces` import; `space_arg(args.space)` for `bare(args.space)`
   in add, start, resume, switch, edit's move and the restart helper (six lines).
+- `mods/tasks/bin/shepherdr_task/launch.py`: `core_spaces` reads the spaces through `fork_spaces.doc_spaces` (one line).
 - `mods/tasks/bin/shepherdr_task/automations.py`: the `fork_spaces` import; `space_arg(args.space)` in `auto --space`.
 - `web/plugins/terminal/client.tsx`: the `fork-select` import; `MONO` ends with the icon font; the link layer is made
   as `withSelect(linkLayer(…), term, cap.current)` (three lines).

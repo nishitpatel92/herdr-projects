@@ -51,7 +51,7 @@ class SpaceArg(unittest.TestCase):
             d = os.path.join(state, "herdr-core", SESSION)
             os.makedirs(d)
             with open(os.path.join(d, "docs.json"), "w") as f:
-                json.dump({"herdr-app": {"value": {"spaces": SPACES + [{"id": "vm/x", "name": "far", "folder": "/f"}]}}}, f)
+                json.dump({"shepherdr": {"value": {"spaces": SPACES + [{"id": "x", "name": "far", "folder": "/f", "machine": "vm"}]}}}, f)
             with mock.patch.dict(os.environ, {"XDG_STATE_HOME": state}):
                 self.assertEqual(fork_spaces.space_arg("agent-workspace"), "spce1252")
                 with self.assertRaises(Fail):
