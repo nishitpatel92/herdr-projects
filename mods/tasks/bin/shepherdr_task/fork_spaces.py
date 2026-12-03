@@ -46,10 +46,21 @@ def local_spaces():
     return spaces or None
 
 
+def has_live_list():
+    """Whether this machine's document holds Shepherdr's live list (the "shepherdr" key's spaces), not only the
+    window's old copy (doc_spaces' fallback)."""
+    from .home import _core_file
+    doc = _core_file("docs.json")
+    v = doc.get("shepherdr") if isinstance(doc, dict) else None
+    v = v.get("value") if isinstance(v, dict) else None
+    return isinstance(v, dict) and isinstance(v.get("spaces"), list)
+
+
 def served_elsewhere():
     """Whether Serve from's record (herdr-core document "shepherdr.host", which linked machines hold too) names another
     machine. The live list is then the host's, and this machine's own document holds at most a stale copy (the
-    window's, or its own list frozen when it stopped serving), so --space can't be checked here: it passes as before."""
+    window's, or its own list frozen when it stopped serving), so --space can't be checked here: it passes as before. The same test as upstream's home.py (serves_here) and
+    machines.py (the record against core.json's id): a sync that changes theirs changes this one."""
     from .home import _core_file
     rec = ((_core_file("docs.json") or {}).get("shepherdr.host") or {})
     rec = rec.get("value") if isinstance(rec, dict) else None
@@ -63,7 +74,9 @@ def space_arg(value, spaces=None):
         return value
     if "/" in value:  # "machine/id": another machine's space, whose list isn't here to check against
         return bare(value)
-    spaces = local_spaces() if spaces is None else spaces
+    live = True
+    if spaces is None:
+        spaces, live = local_spaces(), has_live_list()
     if spaces is None:
         return bare(value)
     if any(bare(s["id"]) == bare(value) for s in spaces):
@@ -71,6 +84,8 @@ def space_arg(value, spaces=None):
     named = [s for s in spaces if (s.get("name") or "") == value]
     if len(named) == 1:
         return bare(named[0]["id"])
+    if not live:  # only the window's old copy here: a space made since isn't in it, so a miss isn't proof
+        return bare(value)
     listed = ", ".join(f"{s.get('name') or '(no name)'} ({s['id']})" for s in spaces) or "none (this machine has no spaces)"
     if named:
         raise Fail(f"{len(named)} spaces are named {value!r}: pass the id of one. Spaces: {listed}")

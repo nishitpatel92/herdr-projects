@@ -72,6 +72,9 @@ class CoreSpaces(unittest.TestCase):
         self.docs({"herdr-app": {"value": {"spaces": OLD}}})
         self.assertEqual(self.ids(), ["sp1", "sp2"])
         self.assertEqual(fork_spaces.space_arg("gone"), "sp2")
+        # a linked machine with no Serve from record: a space made on the host since isn't in the old copy
+        self.assertEqual(fork_spaces.space_arg("sp9"), "sp9")
+        self.assertEqual(fork_spaces.space_arg("fresh"), "fresh")
 
     def test_an_empty_live_list_is_not_replaced_by_the_old_one(self):
         self.docs({"herdr-app": {"value": {"spaces": OLD}}, "shepherdr": {"value": {"spaces": []}}})
@@ -92,9 +95,14 @@ class CoreSpaces(unittest.TestCase):
         stale = {"herdr-app": {"value": {"spaces": OLD}}, "shepherdr.host": {"value": {"id": "M", "at": 1}}}
         self.docs(stale, core={"id": "L"})
         self.assertEqual(fork_spaces.space_arg("made-on-the-host"), "made-on-the-host")
-        self.docs(stale, core={"id": "M"})  # the record names this machine: checked
+        self.docs(dict(stale, shepherdr={"value": {"spaces": LIVE}}), core={"id": "M"})  # names this machine
         with self.assertRaises(Fail):
             fork_spaces.space_arg("made-on-the-host")
+        self.docs(dict(stale, shepherdr={"value": {"spaces": LIVE}}))  # no core.json: unchecked, the safe way
+        self.assertEqual(fork_spaces.space_arg("made-on-the-host"), "made-on-the-host")
+        # a former host: its own live list frozen when Serve from moved
+        self.docs(dict(stale, shepherdr={"value": {"spaces": LIVE}}), core={"id": "L"})
+        self.assertEqual(fork_spaces.space_arg("made-on-the-host"), "made-on-the-host")
 
     def test_everything_is_home_in_the_live_list(self):
         self.docs({"shepherdr": {"value": {"spaces": [dict(LIVE[0], folder=os.path.expanduser("~"))] + LIVE[1:]}}})

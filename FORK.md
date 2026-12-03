@@ -69,10 +69,10 @@ tests (`service/*.test.ts`, `test/test_fork_proxy.py`), `docs/web-proxy.md`, `sc
 `.herdr-projects.json`; the list's live tasks: the web plugin `web/plugins/sidebar-tasks/` (`client.tsx`: which tasks,
 the rows, the tap; its CSS and test); `--space` by name and the space list it checks:
 `mods/tasks/bin/shepherdr_task/fork_spaces.py` (`doc_spaces`: Shepherdr's live list, the shared document's `shepherdr`
-spaces, the window's old `herdr-app` copy only when that is absent; on a machine Serve from's record says another
-serves, unchecked), `test/test_fork_space_arg.py` and `test/test_fork_core_spaces.py`; the terminal's select, copy and
-icons: `web/plugins/terminal/fork-select.ts` (the drag, the copy keys, the icon font's name), its test,
-`fork-select.css` (the font, only for Unicode's private use areas) and `fork-symbols.woff2` with
+spaces, the window's old `herdr-app` copy only when that is absent, where a miss passes unchecked; on a machine Serve
+from's record says another serves, unchecked), `test/test_fork_space_arg.py` and `test/test_fork_core_spaces.py`; the
+terminal's select, copy and icons: `web/plugins/terminal/fork-select.ts` (the drag, the copy keys, the icon font's
+name), its test, `fork-select.css` (the font, only for Unicode's private use areas) and `fork-symbols.woff2` with
 `fork-symbols-LICENSE.txt` (Nerd Fonts' symbols-only font, MIT, the one the Herdr window bundles). Edits to upstream's
 files are kept to one-line hunks, so a sync rarely conflicts:
 
