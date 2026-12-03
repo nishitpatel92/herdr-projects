@@ -62,7 +62,8 @@ def served_elsewhere():
     test as upstream's home.py (main_here) and machines.py (the record against core.json's id): a sync that changes
     theirs changes this one."""
     from .home import _core_file
-    rec = ((_core_file("docs.json") or {}).get("shepherdr.host") or {})
+    doc = _core_file("docs.json")
+    rec = (doc.get("shepherdr.host") if isinstance(doc, dict) else None) or {}
     rec = rec.get("value") if isinstance(rec, dict) else None
     me = _core_file("core.json")
     return isinstance(rec, dict) and bool(rec.get("id")) and rec["id"] != (me.get("id") if isinstance(me, dict) else None)
@@ -72,6 +73,8 @@ def space_arg(value, spaces=None):
     """--space's value as the space id shepherdr-task keeps (bare); a Fail when it names no one space."""
     if not value:
         return value
+    if value == "null":  # an Assistant without its space labels
+        raise Fail("No space 'null': pass a space's id or name.")
     if "/" in value:  # "machine/id": another machine's space, whose list isn't here to check against
         return bare(value)
     live = True

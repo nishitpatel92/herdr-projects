@@ -91,6 +91,10 @@ class CoreSpaces(unittest.TestCase):
                     {"shepherdr": "x", "herdr-app": {"value": {"spaces": OLD}}}, [], None, [1], "x"):
             self.assertIsInstance(fork_spaces.doc_spaces(doc), list, doc)
 
+    def test_a_document_that_is_no_object_passes_unchecked(self):
+        self.docs([1])
+        self.assertEqual(fork_spaces.space_arg("sp9"), "sp9")
+
     def test_a_31_document_without_spaces_falls_back(self):
         self.docs({"shepherdr": {"value": {"tasks.pinned": []}}, "herdr-app": {"value": {"spaces": OLD}}})
         self.assertEqual(self.ids(), ["sp1", "sp2"])
@@ -100,6 +104,8 @@ class CoreSpaces(unittest.TestCase):
         stale = {"herdr-app": {"value": {"spaces": OLD}}, "shepherdr.host": {"value": {"id": "M", "at": 1}}}
         self.docs(stale, core={"id": "L"})
         self.assertEqual(fork_spaces.space_arg("made-on-the-host"), "made-on-the-host")
+        with self.assertRaises(Fail):
+            fork_spaces.space_arg("null")
         self.docs(dict(stale, shepherdr={"value": {"spaces": LIVE}}), core={"id": "M"})  # names this machine
         with self.assertRaises(Fail):
             fork_spaces.space_arg("made-on-the-host")
